@@ -1,0 +1,14 @@
+{
+  "description": "需求 5 脱敏模拟数据结构示例（仅字段契约，不含任何真实客户数据）",
+  "required_fields": [
+    "customer_code",
+    "industry",
+    "active_cards",
+    "silent_cards",
+    "monthly_arpu",
+    "days_to_expire",
+    "traffic_mom_change_pct",
+    "fault_count_90d",
+    "overdue_months"
+  ]
+}
