@@ -2,12 +2,12 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>通通助手 · 移动外勤 H5（中国联通）</title>
   <link rel="stylesheet" href="/m/assets/mobile.css" />
 </head>
 <body>
-  <div id="mToast" class="m-toast hidden"></div>
+  <div id="mToast" role="status" class="m-toast hidden"></div>
 
   <div class="app-shell">
     <!-- Top Bar -->
@@ -44,6 +44,7 @@
           <div id="mStatResolved" class="kpi-num mono text-green">--</div>
         </div>
       </div>
+      <div id="mFreshness" role="status" class="brand-sub"></div>
     </header>
 
     <!-- Tab 1: Alerts -->
@@ -110,7 +111,7 @@
 
   <!-- GPU-Accelerated iOS Action Sheet (Strictly hidden until user taps a card) -->
   <div id="mSheetMask" class="sheet-mask hidden"></div>
-  <section id="mActionSheet" class="action-sheet hidden" aria-modal="true" role="dialog">
+  <section id="mActionSheet" class="action-sheet hidden" aria-labelledby="msTitle" aria-modal="true" role="dialog">
     <div class="sheet-handle"><span></span></div>
     <div class="sheet-hdr">
       <div style="min-width:0;flex:1">
@@ -153,7 +154,7 @@
         </button>
         <button id="msNotifyBtn" class="btn-soft btn-soft-blue">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>
-          <span>发短信/群通知</span>
+          <span>模拟短信 / 群通知</span>
         </button>
       </div>
       <button id="msResolveBtn" class="btn-resolve">

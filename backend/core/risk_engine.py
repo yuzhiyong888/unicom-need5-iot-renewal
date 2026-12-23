@@ -18,14 +18,18 @@ def scan(cards, ref_date="2026-07-25", rules=None):
     r = rules or Rules()
     ref = pd.Timestamp(ref_date)
     now = datetime.now().isoformat(" ", "seconds")
-    f = cards.copy(deep=False)
+    f = cards.reset_index(drop=True) if not cards.index.is_unique else cards.copy(deep=False)
+    f["used_mb"] = pd.to_numeric(f.used_mb, errors="coerce")
     expiry = pd.to_datetime(f.expire_date, errors="coerce")
     inactive = f.card_status.eq("inactive")
     grace = pd.to_datetime(f.grace_expire_date, errors="coerce")
     derive = inactive & grace.isna()
-    days = f.grace_period_days.fillna(r.grace_default_days)
-    grace = grace.fillna(pd.to_datetime(f.issue_date, errors="coerce") + pd.to_timedelta(days, unit="D"))
-    f["grace_expire_date"] = f.grace_expire_date.mask(derive, grace[derive].dt.strftime("%Y-%m-%d")).fillna("")
+    if derive.any():
+        days = f.loc[derive, "grace_period_days"].fillna(r.grace_default_days)
+        dates = pd.to_datetime(f.loc[derive, "issue_date"], errors="coerce") + pd.to_timedelta(days, unit="D")
+        grace.loc[derive] = dates
+        f["grace_expire_date"] = f.grace_expire_date.mask(derive, dates.dt.strftime("%Y-%m-%d")).fillna("")
+        derive &= grace.notna()
     f["derived"] = derive
     f["is_anomaly"] = False
     f["anomaly_ratio"] = 0.
@@ -34,39 +38,44 @@ def scan(cards, ref_date="2026-07-25", rules=None):
     post = f.billing_mode.eq("postpaid_pool")
     pre = f.billing_mode.isin(["prepaid_single", "prepaid_pool"]) & f.card_status.ne("suspended")
     skip = pre & f.renewal_mode.eq("auto_renew")
-    skipped_by_account = f[skip].groupby("account_id").size().to_dict()
+    skipped_by_account = f.loc[skip, "account_id"].value_counts().to_dict()
     pre &= f.renewal_mode.eq("expire_stop")
     left = (expiry - ref).dt.days
     month = ref.to_period("M")
     target = month + r.grace_advance_months
     grace_month = grace.dt.to_period("M")
+    grace_left = (grace - ref).dt.days
+    expiry_month = expiry.dt.to_period("M")
     buckets = {}
     for name, a, b in [("7天内", 0, 7), ("8-15天", 8, 15), ("16-30天", 16, 30),
                        ("31-60天", 31, 60), ("61-90天", 61, 90)]:
-        buckets[name] = (pre & left.between(a, b), inactive & (grace - ref).dt.days.between(a, b))
+        buckets[name] = (pre & left.between(a, b), inactive & grace_left.between(a, b))
     for offset, label in [(1, "下月"), (2, "次月")]:
         ym = month + offset
-        buckets[f"{label}({ym.month}月)"] = (pre & expiry.dt.to_period("M").eq(ym), inactive & grace_month.eq(ym))
+        buckets[f"{label}({ym.month}月)"] = (pre & expiry_month.eq(ym), inactive & grace_month.eq(ym))
 
     stats = {}
     for manager, idx in f.groupby("account_manager").indices.items():
         stats[manager] = dict(cards=len(idx), skipped=int(skip.to_numpy()[idx].sum()),
             timeline={k: [int(x.to_numpy()[idx].sum()) for x in pair] for k, pair in buckets.items()})
     profiles = f[PROFILE].drop_duplicates("account_id").set_index("account_id", drop=False)
+    profile_map = profiles.to_dict("index")
     f["zero_active"] = f["active"] & f["used_mb"].le(0)
+    f["known_active"] = f.active & f.used_mb.notna()
     totals = f.groupby("account_id").agg(
         used=("used_mb", "sum"),
         active=("active", "sum"),
+        known_active=("known_active", "sum"),
         total_cards=("account_id", "size"),
         zero_active=("zero_active", "sum"),
     )
     account_summary = {
-        acct: dict(
+        r.Index: dict(
             total_cards=int(r.total_cards),
-            active_cards=int(r.active),
+            active_cards=int(r.active), known_active=int(r.known_active),
             zero_active=int(r.zero_active),
         )
-        for acct, r in totals.iterrows()
+        for r in totals.itertuples()
     }
     alerts, details = [], {}
 
@@ -79,27 +88,35 @@ def scan(cards, ref_date="2026-07-25", rules=None):
                         anomalies=("is_anomaly", "sum"), max_share=("card_share_pct", "max"), earliest=(order, "min"))
         if risk == POST:
             agg = agg[agg.pool.gt(0)].copy()
-            agg["pct"] = (agg.used / agg.pool * 100).round(2)
+            agg["pct"] = agg.used / agg.pool * 100
             # Keep accounts hitting >= min(85, threshold) OR having extreme single-card dominance (>=50% share)
             agg = agg[(agg.pct >= min(85, r.postpaid_threshold_pct)) | ((agg.anomalies > 0) & (agg.max_share >= 50.0))]
-        sample = part[part.account_id.isin(agg.index)].sort_values(order, ascending=risk != POST).groupby("account_id").head(limit)
+        if agg.empty:
+            return
+        # Sort only the ordering column, then gather bounded samples.
+        ordered = part.loc[part.account_id.isin(agg.index), order].sort_values(ascending=risk != POST)
+        idx = part.account_id.loc[ordered.index]
+        sample = part.loc[idx.groupby(idx, sort=False).head(limit).index]
         sample = sample[["account_id", *SAMPLE]].rename(columns={"iccid": "iccid_masked", "msisdn": "msisdn_masked"})
+        sample["used_mb"] = sample.used_mb.astype(object).where(sample.used_mb.notna(), None)
         samples = {}
         for record in sample.to_dict("records"):
             samples.setdefault(record.pop("account_id"), []).append(record)
         for row in agg.itertuples():
             account = row.Index
-            profile = profiles.loc[account].to_dict()
+            profile = profile_map[account]
             count = row.count_cards
             value = round(row.fee * 12, 2)
             unit = "张"
             metric = count
             if risk == POST:
                 cycle = str(month)
-                metric, unit = row.pct, "%"
+                metric, unit = round(row.pct, 2), "%"
+                if row.pct < r.postpaid_threshold_pct <= metric or row.pct < 100 <= metric:
+                    metric = np.floor(row.pct * 100) / 100
                 over = max(0., (row.used + row.used / 24 - row.pool) / 1024)
                 value = round(over * r.overage_price_per_gb, 2)
-                severity = "critical" if metric >= 100 else "high" if metric >= r.postpaid_threshold_pct else "medium"
+                severity = "critical" if row.pct >= 100 else "high" if row.pct >= r.postpaid_threshold_pct else "medium"
                 if severity != "medium":
                     tag = f"{r.run_day}日已达{metric:g}%"
                 elif metric < min(85, r.postpaid_threshold_pct) and row.anomalies > 0:
@@ -140,21 +157,23 @@ def scan(cards, ref_date="2026-07-25", rules=None):
             details[aid] = dict(sample_cards=cards_top, used_gb=float(totals.at[account, "used"]) / 1024,
                                 active_cards=int(totals.at[account, "active"]))
 
-    p = f[post].copy()
-    active = p[p.active].groupby("account_id").used_mb.mean()
+    f = f[["account_id", "pool_total_mb", "derived", "card_share_pct", "active", *SAMPLE]]
+    p = f.loc[post].copy(deep=False)
+    active = p.used_mb.where(p.active).groupby(p.account_id, sort=False).mean()
     avg = p.account_id.map(active)
-    share = p.used_mb * 100 / p.groupby("account_id").used_mb.transform("sum")
+    grouped = p.groupby("account_id", sort=False).used_mb
+    share = p.used_mb * 100 / grouped.transform("sum")
     ratio = p.used_mb / avg.where(avg > 0)
     p["anomaly_ratio"] = ratio.fillna(0).round(2)
     p["card_share_pct"] = share.fillna(0).round(2)
-    top = p.groupby("account_id").used_mb.rank(method="first", ascending=False) <= 5
+    top = grouped.rank(method="first", ascending=False) <= 5
     p["is_anomaly"] = p.active & top & ratio.ge(r.single_card_anomaly_mult) & share.ge(r.single_card_anomaly_share_pct)
     collect(p, POST, "used_mb", 10)
     # Group urgent cards together, using earliest expiry to determine stage.
     collect(f[pre & left.between(0, r.prepaid_first_days)], PRE, "expire_date", 15)
     collect(f[pre & left.gt(r.prepaid_first_days) & left.le(30)], PRE, "expire_date", 15)
     collect(f[inactive & grace_month.eq(target)], GRACE, "grace_expire_date", 15)
-    return dict(ref_date=str(ref.date()), stats=stats, profiles=profiles.to_dict("records"),
+    return dict(ref_date=str(ref.date()), stats=stats, profiles=list(profile_map.values()),
                 account_summary=account_summary, alerts=alerts, details=details, derived_count=int(derive.sum()))
 
 
@@ -192,12 +211,12 @@ def customer_profiles(snapshot, manager="", search=""):
         )
         rec["account_ids"].append(acct)
         rec["total_cards"] += int(acc_stat.get("total_cards", 0))
-        rec["active_cards"] += int(acc_stat.get("active_cards", 0))
+        rec["active_cards"] += int(acc_stat.get("known_active", acc_stat.get("active_cards", 0)))
         rec["zero_active"] += int(acc_stat.get("zero_active", 0))
 
     for a in snapshot.get("alerts", []):
         cid = a["customer_id"]
-        if cid not in by_cust:
+        if cid not in by_cust or a["account_id"] not in by_cust[cid]["account_ids"] or a["severity"] == "medium":
             continue
         rec = by_cust[cid]
         if a["status"] == "resolved":
@@ -205,18 +224,16 @@ def customer_profiles(snapshot, manager="", search=""):
             continue
         if a["risk_type"] == POST:
             rec["postpaid_alerts"] += 1
-        elif a["risk_type"] == PRE and a["severity"] != "medium":
+        elif a["risk_type"] == PRE:
             rec["prepaid_alerts"] += 1
         elif a["risk_type"] == GRACE:
             rec["grace_alerts"] += 1
-        if a["severity"] != "medium" or a["risk_type"] == POST:
-            rec["at_risk_revenue"] = round(rec["at_risk_revenue"] + float(a["at_risk_revenue"]), 2)
-            rec["max_risk_score"] = max(rec["max_risk_score"], float(a["risk_score"]))
-            if float(a["priority_score"]) > rec["_top_priority"]:
-                rec["_top_priority"] = float(a["priority_score"])
-                rec["top_alert_id"] = a["alert_id"]
-                rec["top_alert_stage"] = a["stage_tag"]
-
+        rec["at_risk_revenue"] = round(rec["at_risk_revenue"] + float(a["at_risk_revenue"]), 2)
+        rec["max_risk_score"] = max(rec["max_risk_score"], float(a["risk_score"]))
+        if float(a["priority_score"]) > rec["_top_priority"]:
+            rec["_top_priority"] = float(a["priority_score"])
+            rec["top_alert_id"] = a["alert_id"]
+            rec["top_alert_stage"] = a["stage_tag"]
     rows = []
     q = (search or "").strip().lower()
     for rec in by_cust.values():

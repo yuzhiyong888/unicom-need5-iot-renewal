@@ -24,7 +24,9 @@
     return v >= 10000 ? `¥${(v / 10000).toFixed(1)}万` : `¥${Math.round(v).toLocaleString('zh-CN')}`;
   };
   const fmtMb = (mb) => {
-    const v = Number(mb || 0);
+    if (mb == null || !Number.isFinite(Number(mb))) return '暂无用量';
+    const v = Number(mb);
+    if (v > 0 && v < .01) return '<0.01 MB';
     if (v >= 1024) return `${(v / 1024).toFixed(2)} GB`;
     return v === 0 ? '0 MB' : `${v.toFixed(v < 10 ? 2 : 1)} MB`;
   };
@@ -109,11 +111,39 @@
   }
 
   function renderAdviceBody(adv) {
-    $('msAiBody').innerHTML = `
-      <div class="script-block script-call"><b>📞 30秒外呼提词：</b><div style="margin-top:4px">${esc(adv.call_script)}</div></div>
-      <div class="script-block script-sms"><b class="text-blue">💬 客户短信：</b><div style="margin-top:4px">${esc(adv.customer_sms)}</div></div>
-    `;
+    $('msAiBody').innerHTML = [
+      ['call', '30秒外呼提词', adv.call_script],
+      ['sms', '客户短信', adv.customer_sms]
+    ].map(([kind, title, text]) => `
+      <div class="script-block script-${kind}">
+        <div class="card-row-top"><b>${title}</b><button class="copy-btn" aria-label="复制${title}">复制</button></div>
+        <p>${esc(text)}</p>
+      </div>`).join('');
   }
+
+  $('msAiBody').addEventListener('click', async (e) => {
+    const button = e.target.closest('.copy-btn');
+    if (!button) return;
+    const paragraph = button.closest('.script-block').querySelector('p');
+    const text = paragraph.textContent;
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      // HTTP LAN and older WebViews may lack the asynchronous clipboard API.
+      try {
+        const selection = window.getSelection();
+        selection.selectAllChildren(paragraph);
+        if (!document.execCommand('copy')) throw new Error();
+        selection.removeAllRanges();
+      } catch {
+        toast('浏览器限制复制，请长按选中文案');
+        return;
+      }
+    }
+    button.textContent = '已复制 ✓';
+    toast('已复制到剪贴板');
+    setTimeout(() => { button.textContent = '复制'; }, 1800);
+  });
 
   function renderSamples(cards) {
     const box = $('msCards');
@@ -129,36 +159,76 @@
     `).join('');
   }
 
-  async function loadBootstrap(showToast = false) {
-    const btn = $('mRefreshBtn');
-    btn?.classList.add('spinning');
-    try {
-      const q = st.manager ? `?manager=${encodeURIComponent(st.manager)}` : '';
-      const data = await fetch(apiUrl(`/api/h5/bootstrap${q}`)).then((r) => r.json());
-      st.kpi = data.kpi || st.kpi;
-      st.alerts = data.alerts || [];
-      st.alertMap = new Map(st.alerts.map((a) => [a.alert_id, a]));
-      st.customers = data.customers || [];
+  let revision = 0, askRevision = 0, sheetRevision = 0;
+  let stale = false;
+  const pending = new Set();
+  const cacheKey = 'tongtong:home:v2';
+  async function readJson(response) {
+    if (!response.ok) throw new Error('HTTP ' + response.status);
+    return response.json();
+  }
 
+  function applyHome(data, cached = false) {
+    if (!data.kpi || !Array.isArray(data.alerts) || !Array.isArray(data.customers)) throw new Error();
+    stale = cached;
+    $('mFreshness').textContent = cached ? '上次同步快照 · 等待联网更新' : '';
+    st.kpi = data.kpi;
+    st.alerts = data.alerts;
+    const opened = st.alertMap.get(st.activeId);
+    st.alertMap = new Map(st.alerts.map(a => [a.alert_id, a]));
+    if (opened && !st.alertMap.has(st.activeId)) st.alertMap.set(st.activeId, opened);
+    st.customers = data.customers;
+    st.sampleCache.clear();
+    if (data.managers) {
       const sel = $('mManagerSelect');
-      if (sel.options.length <= 1 && Array.isArray(data.managers)) {
-        sel.innerHTML = '<option value="">全部片区</option>' + data.managers.map((m) => `<option value="${esc(m)}">${esc(m)}</option>`).join('');
-        sel.value = st.manager;
-      }
+      sel.innerHTML = '<option value="">全部片区</option>' + data.managers.map(m =>
+        `<option value="${esc(m)}">${esc(m)}</option>`).join('');
+      sel.value = st.manager;
+    }
+    renderKpi();
+    renderFeed();
+    renderCustomers();
+  }
 
-      renderKpi();
-      renderFeed();
-      renderCustomers();
+  function remember(data) {
+    if (API_BASE || st.manager) return;
+    // Persist only a short, read-only preview. No contacts, names, scripts or account numbers.
+    const alerts = data.alerts.slice(0, 12).map(({alert_id, risk_type, severity, stage_tag, card_count,
+      at_risk_revenue, status}) => ({alert_id, risk_type, severity, stage_tag, card_count,
+      at_risk_revenue, status, customer_name: '待同步客户', account_id: '脱敏预览', account_manager: '等待更新'}));
+    try {
+      localStorage.setItem(cacheKey, JSON.stringify({at: Date.now(), kpi: data.kpi, alerts, customers: []}));
+    } catch {}
+  }
+
+  async function loadBootstrap(showToast = false) {
+    if (pending.size) return;
+    const ticket = ++revision;
+    const btn = $('mRefreshBtn');
+    btn.classList.add('spinning');
+    try {
+      const q = st.manager ? '?manager=' + encodeURIComponent(st.manager) : '';
+      const data = await fetch(apiUrl('/api/h5/bootstrap' + q)).then(readJson);
+      if (ticket !== revision) return;
+      applyHome(data);
+      remember(data);
       if (showToast) toast('已同步最新风控数据');
-    } catch (_) {
+    } catch {
+      if (ticket !== revision) return;
+      if (!st.alerts.length) $('mAlertsFeed').innerHTML = '<div class="empty-box">无法加载任务，请刷新重试</div>';
+      $('mFreshness').textContent = '同步失败 · 数据可能已过期，请点右上角刷新';
       toast('网络波动，请点击右上角重试');
     } finally {
-      btn?.classList.remove('spinning');
+      if (ticket === revision) btn.classList.remove('spinning');
     }
   }
 
   // 0ms Instant Sheet Open — zero blank skeleton, immediate Tongtong script!
   async function openSheet(alertId) {
+    if (stale || pending.has(alertId)) return toast('数据同步中，请稍后再试');
+    const ticket = ++sheetRevision;
+    document.documentElement.classList.add('sheet-open');
+    document.querySelector('.sheet-body').scrollTop = 0;
     st.activeId = alertId;
     clearTimeout(sheetCloseTimer);
     let a = st.alertMap.get(alertId);
@@ -168,6 +238,7 @@
     mask.classList.remove('hidden');
     sh.classList.remove('hidden');
     requestAnimationFrame(() => {
+      if (ticket !== sheetRevision) return;
       mask.classList.add('is-open');
       sh.classList.add('is-open');
     });
@@ -177,8 +248,9 @@
       $('msTitle').textContent = item.customer_name;
       $('msSub').textContent = `${item.account_id} · ${Number(item.card_count).toLocaleString()}张卡 · ${item.account_manager}`;
       $('msReasons').innerHTML = (item.reason_tags || []).map((t) => `<span class="reason-pill"># ${esc(t)}</span>`).join('');
-      const adv = item.instant_advice || { call_script: '正在生成外呼提词...', customer_sms: '正在生成客户短信...' };
-      renderAdviceBody(adv);
+      if (item.instant_advice) renderAdviceBody(item.instant_advice);
+      else $('msAiBody').textContent = '点击精修获取外呼提词和客户短信';
+      $('msNotifyBtn').disabled = item.status === 'resolved';
       const refBtn = $('msRefineBtn');
       refBtn.disabled = false;
       refBtn.textContent = String(item.ai_mode || '').includes('online') ? '通通在线 ✓' : 'DeepSeek 精修';
@@ -201,14 +273,16 @@
       }
       $('msCards').innerHTML = '<div style="padding:6px 0;color:#86868b;font-size:11px">加载抽样卡号中...</div>';
     } else {
+      for (const key of ['msBadgeRow','msReasons','msAiBody','msCards']) $(key).replaceChildren();
+      for (const key of ['msResolveBtn','msNotifyBtn','msRefineBtn']) $(key).disabled = true;
       $('msTitle').textContent = '加载预警详情...';
       $('msSub').textContent = alertId;
     }
 
     // Background hydrate sample cards (never blocks sheet slide-up)
     try {
-      const detail = await fetch(apiUrl(`/api/alerts/${encodeURIComponent(alertId)}`)).then((r) => r.json());
-      if (st.activeId !== alertId) return;
+      const detail = await fetch(apiUrl(`/api/alerts/${encodeURIComponent(alertId)}`)).then(readJson);
+      if (ticket !== sheetRevision) return;
       if (!a && detail.alert) {
         a = detail.alert;
         if (detail.ai_advice?.advice) {
@@ -221,11 +295,47 @@
       st.sampleCache.set(alertId, detail.sample_cards || []);
       renderSamples(detail.sample_cards || []);
     } catch (_) {
-      if (st.activeId === alertId) $('msCards').innerHTML = '<div style="padding:6px 0;color:#86868b;font-size:11px">抽样卡加载稍慢，可直接处置</div>';
+      if (ticket !== sheetRevision) return;
+      if (!a) { closeSheet(); return toast('详情不可用，请刷新列表'); }
+      $('msCards').innerHTML = '<div style="padding:6px 0;color:#86868b;font-size:11px">抽样卡加载稍慢，可直接处置</div>';
     }
   }
 
+  const sheet = $('mActionSheet');
+  const scrollArea = sheet.querySelector('.sheet-body');
+  let drag;
+  sheet.addEventListener('touchstart', e => {
+    drag = null;
+    if (e.touches.length !== 1 || e.target.closest('button,.sheet-foot') ||
+        (scrollArea.contains(e.target) && scrollArea.scrollTop > 0)) return;
+    drag = {y: e.touches[0].clientY, x: e.touches[0].clientX, start: e.timeStamp, dy: 0};
+  }, {passive:true});
+  sheet.addEventListener('touchmove', e => {
+    if (!drag || e.touches.length !== 1) return;
+    const dy = e.touches[0].clientY - drag.y;
+    if (!drag.dy && (dy < 0 || Math.abs(e.touches[0].clientX - drag.x) > dy)) {
+      drag = null;
+      return;
+    }
+    if (e.cancelable) e.preventDefault();
+    drag.dy = Math.max(0, dy);
+    sheet.style.transition = 'none';
+    sheet.style.transform = 'translate3d(0,' + drag.dy + 'px,0)';
+  }, {passive:false});
+  function finishDrag(e) {
+    sheet.style.transition = sheet.style.transform = '';
+    if (drag && e.type === 'touchend' && (drag.dy > sheet.offsetHeight * .22 ||
+        (drag.dy > 38 && drag.dy / Math.max(1, e.timeStamp - drag.start) > .55))) closeSheet();
+    drag = null;
+  }
+  sheet.addEventListener('touchend', finishDrag);
+  sheet.addEventListener('touchcancel', finishDrag);
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && st.activeId) closeSheet(); });
+
   function closeSheet() {
+    ++sheetRevision;
+    st.activeId = null;
+    document.documentElement.classList.remove('sheet-open');
     const mask = $('mSheetMask');
     const sh = $('mActionSheet');
     mask.classList.remove('is-open');
@@ -240,6 +350,7 @@
   async function refineWithDeepSeek() {
     const id = st.activeId;
     if (!id) return;
+    const ticket = sheetRevision;
     const btn = $('msRefineBtn');
     btn.disabled = true;
     btn.textContent = 'DeepSeek 推演中...';
@@ -248,7 +359,8 @@
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ force_refresh: true })
-      }).then((r) => r.json());
+      }).then(readJson);
+      if (ticket !== sheetRevision) return;
       const adv = res.advice || res;
       const item = st.alertMap.get(id);
       if (item) {
@@ -261,10 +373,11 @@
       }
       toast('通通助手已完成话术精修');
     } catch (_) {
+      if (ticket !== sheetRevision) return;
       btn.textContent = '重试精修';
       toast('在线精修超时，当前话术已可直接使用');
     } finally {
-      btn.disabled = false;
+      if (ticket === sheetRevision) btn.disabled = false;
     }
   }
 
@@ -273,10 +386,14 @@
     const id = st.activeId;
     if (!id) return;
     const item = st.alertMap.get(id);
-    const prevStatus = item?.status;
+    if (!item || item.status === 'resolved' || pending.has(id)) return;
+    pending.add(id);
+    ++revision;
+    try { localStorage.removeItem(cacheKey); } catch {}
+    const prevStatus = item.status;
     if (item && item.status !== 'resolved') {
       item.status = 'resolved';
-      st.kpi.pending_alerts = Math.max(0, Number(st.kpi.pending_alerts || 0) - 1);
+      if (prevStatus === 'pending') st.kpi.pending_alerts = Math.max(0, Number(st.kpi.pending_alerts || 0) - 1);
       st.kpi.resolved_alerts = Number(st.kpi.resolved_alerts || 0) + 1;
       st.kpi.total_at_risk_revenue = Math.max(0, Number(st.kpi.total_at_risk_revenue || 0) - Number(item.at_risk_revenue || 0));
       renderKpi();
@@ -296,15 +413,25 @@
     } catch (_) {
       if (item && prevStatus) {
         item.status = prevStatus;
-        loadBootstrap(false);
+        if (st.alertMap.get(id) === item) {
+          if (prevStatus === 'pending') st.kpi.pending_alerts++;
+          st.kpi.resolved_alerts--;
+          st.kpi.total_at_risk_revenue += Number(item.at_risk_revenue || 0);
+          renderKpi();
+          renderFeed();
+        }
       }
       toast('同步失败，已自动恢复状态，请重试');
+    } finally {
+      pending.delete(id);
+      loadBootstrap();
     }
   }
 
   async function notifyActive() {
     const id = st.activeId;
     if (!id) return;
+    const ticket = sheetRevision;
     const btn = $('msNotifyBtn');
     btn.disabled = true;
     toast('正在下发提醒...');
@@ -313,17 +440,20 @@
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ alert_ids: [id], channel: 'sms', recipient_role: 'customer', custom_content: '' })
-      }).then((x) => x.json());
-      toast(r.webhook?.dispatched ? '已下发短信并同步群机器人 ✓' : `已下发 ${r.sent_count} 条客户提醒（防重 ${r.dedup_skipped} 条）`);
+      }).then(readJson);
+      toast(r.webhook?.dispatched ? '已记录模拟短信并同步群机器人 ✓' : `已模拟 ${r.sent_count} 条客户提醒（防重 ${r.dedup_skipped} 条）`);
     } catch (_) {
       toast('下发提醒失败，请稍后重试');
     } finally {
-      btn.disabled = false;
+      if (ticket === sheetRevision) btn.disabled = false;
+      const item = st.alertMap.get(id);
+      if (item && item.status === 'pending') loadBootstrap();
     }
   }
 
   // Instant 0ms local search preview + background server enrichment
   async function runAsk(q) {
+    const ticket = ++askRevision;
     const text = q.trim();
     if (!text) return;
     const box = $('mAskResult');
@@ -353,7 +483,7 @@
     };
 
     if (localHits.length) {
-      renderResults(`通通助手秒速定位 ${localHits.length} 个重点高危账户（点任意卡片立即外呼处置）：`, localHits);
+      renderResults(`本地预览，等待全量核算 ·  ${localHits.length} 个重点高危账户（点任意卡片立即外呼处置）：`, localHits);
     } else {
       box.innerHTML = '<div class="empty-box">通通助手正在检索全量账户...</div>';
     }
@@ -362,12 +492,14 @@
       const res = await fetch(apiUrl('/api/ai/query'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ question: text })
-      }).then((r) => r.json());
-      if (res && res.summary) {
-        renderResults(res.summary, (res.items || []).slice(0, 5));
+        body: JSON.stringify({ question: text, manager: st.manager })
+      }).then(readJson);
+      if (ticket === askRevision && res && res.summary) {
+        renderResults(res.summary, (res.items || []));
       }
-    } catch (_) {}
+    } catch {
+      if (ticket === askRevision) box.textContent = '全量问数失败，请联网后重试';
+    }
   }
 
   // Event delegation (single listener per container — zero per-card listener overhead!)
@@ -387,6 +519,10 @@
   $('mRefreshBtn').addEventListener('click', () => loadBootstrap(true));
   $('mManagerSelect').addEventListener('change', (e) => {
     st.manager = e.target.value;
+    ++askRevision;
+    $('mAskResult').replaceChildren();
+    applyHome({alerts: [], customers: [], kpi: {}});
+    $('mAlertsFeed').textContent = '正在同步片区数据…';
     loadBootstrap(false);
   });
 
@@ -429,6 +565,11 @@
 
   // Init (1 single bootstrap HTTP call!)
   (async () => {
+    try {
+      const cached = !API_BASE && JSON.parse(localStorage.getItem(cacheKey));
+      if (cached && Date.now() - cached.at < 900000) applyHome(cached, true);
+      else localStorage.removeItem(cacheKey);
+    } catch {}
     await loadBootstrap(false);
     const deepId = params.get('alert_id');
     if (deepId) openSheet(deepId);

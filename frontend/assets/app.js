@@ -1,5 +1,6 @@
 /* 中国联通 · 通通助手 — Apple Minimalist PC + H5 Dual-End Engine */
 window.App = (() => {
+  let overviewSeq = 0, topSeq = 0, workspaceSeq = 0, drawerSeq = 0, querySeq = 0, previewSeq = 0;
   const state = {
     nav: 'overview',
     wsTab: 'postpaid',
@@ -30,16 +31,17 @@ window.App = (() => {
   const fmtInt = (n) => Number(n || 0).toLocaleString('zh-CN');
   const fmtMoney = (n) => {
     const v = Number(n || 0);
-    return v >= 10000 ? `¥${(v / 10000).toFixed(2)}万` : `¥${Math.round(v).toLocaleString('zh-CN')}`;
+    return v >= 10000 ? `¥${(v / 10000).toFixed(2)}万` : `¥${v.toLocaleString('zh-CN', {maximumFractionDigits: 2})}`;
   };
   const fmtTrafficMb = (mb) => {
-    const v = Number(mb || 0);
+    if (mb == null || !Number.isFinite(Number(mb))) return '暂无用量';
+    const v = Number(mb);
+    if (v > 0 && v < .01) return '&lt;0.01 MB';
     if (v >= 1024) return `${(v / 1024).toFixed(2)} GB`;
     return v === 0 ? '0 MB' : `${v.toFixed(v < 10 ? 2 : 1)} MB`;
   };
   const fmtPoolPairGb = (uGb, tGb) => {
-    const u = Number(uGb || 0), t = Number(tGb || 0);
-    return t > 0 && t < 1 ? `${(u * 1024).toFixed(1)} / ${(t * 1024).toFixed(0)} MB` : `${u.toFixed(1)} / ${t.toFixed(0)} GB`;
+    return [uGb, tGb].map(v => fmtTrafficMb(v == null ? null : Number(v) * 1024)).join(' / ');
   };
   const setText = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -131,8 +133,10 @@ window.App = (() => {
   }
 
   async function loadOverview() {
+    const ticket = ++overviewSeq;
     const q = state.selectedManager ? `?manager=${encodeURIComponent(state.selectedManager)}` : '';
     const data = await api(`/api/dashboard/overview${q}`);
+    if (ticket !== overviewSeq) return;
     state.overview = data;
     if (data.ref_date) {
       state.refDate = data.ref_date;
@@ -207,9 +211,11 @@ window.App = (() => {
   }
 
   async function loadOverviewTop() {
-    const p = new URLSearchParams({ risk_type: 'all', sort_by: 'priority_score', page: '1', page_size: '5' });
+    const ticket = ++topSeq;
+    const p = new URLSearchParams({ risk_type: 'all', sort_by: 'priority_score', page: '1', page_size: '5', stage_tag: 'actionable' });
     if (state.selectedManager) p.set('manager', state.selectedManager);
     const res = await api(`/api/alerts?${p.toString()}`);
+    if (ticket !== topSeq) return;
     const tbody = document.getElementById('overviewTopTableBody');
     if (!tbody) return;
     const items = res.items || [];
@@ -245,15 +251,17 @@ window.App = (() => {
   }
 
   async function loadWorkspace() {
+    const ticket = ++workspaceSeq;
     document.querySelectorAll('[data-ws]').forEach((b) => b.classList.toggle('active', b.dataset.ws === state.wsTab));
+    state.ws.items = [];
     const showBatch = ['postpaid', 'prepaid', 'grace'].includes(state.wsTab);
     document.getElementById('wsBatchBtn')?.classList.toggle('hidden', !showBatch);
     document.getElementById('wsStatusSelect')?.classList.toggle('hidden', !showBatch);
 
     renderWsContextStrip();
 
-    if (state.wsTab === 'customers') return loadCustomersTable();
-    if (state.wsTab === 'notifications') return loadNotificationsTable();
+    if (state.wsTab === 'customers') return loadCustomersTable(ticket);
+    if (state.wsTab === 'notifications') return loadNotificationsTable(ticket);
 
     const typeMap = { postpaid: 'postpaid_overage', prepaid: 'prepaid_expire', grace: 'grace_expire' };
     const p = new URLSearchParams({
@@ -268,7 +276,9 @@ window.App = (() => {
     if (state.ws.stage_tag) p.set('stage_tag', state.ws.stage_tag);
 
     const res = await api(`/api/alerts?${p.toString()}`);
+    if (ticket !== workspaceSeq) return;
     state.ws.items = res.items || [];
+    if (ticket !== workspaceSeq) return;
     state.ws.total = Number(res.total || 0);
     renderWsAlertTable();
     renderWsPager();
@@ -372,13 +382,13 @@ window.App = (() => {
               <td class="py-3.5 px-3 text-[#424245]">${esc(a.account_manager)}</td>
               <td class="py-3.5 px-3">
                 <div class="flex justify-between text-[11px] font-mono mb-1.5">
-                  <span class="${pct >= th ? 'text-[#D70015] font-bold' : 'text-amber-700 font-semibold'}">${pct.toFixed(1)}%</span>
+                  <span class="${pct >= th ? 'text-[#D70015] font-bold' : 'text-amber-700 font-semibold'}">${pct.toFixed(2)}%</span>
                   <span class="text-[#86868B]">${fmtPoolPairGb(md.used_gb, md.pool_total_gb)}</span>
                 </div>
                 <div class="pool-bar-track"><div class="pool-bar-fill ${barCls}" style="width:${barW.toFixed(1)}%"></div><div class="pool-threshold-pin" style="left:${pinLeft.toFixed(1)}%"></div></div>
               </td>
               <td class="py-3.5 px-3 text-right font-mono">
-                <div class="${md.projected_overage_gb > 0 ? 'text-[#D70015] font-semibold' : 'text-[#86868B]'}">${md.projected_overage_gb > 0 ? `+${Number(md.projected_overage_gb).toFixed(1)} GB` : '未超套'}</div>
+                <div class="${md.projected_overage_gb > 0 ? 'text-[#D70015] font-semibold' : 'text-[#86868B]'}">${md.projected_overage_gb > 0 ? `+${fmtTrafficMb(md.projected_overage_gb * 1024)}` : '未超套'}</div>
                 <div class="text-[10.5px] text-[#86868B]">${md.est_overage_cost > 0 ? fmtMoney(md.est_overage_cost) : '--'}</div>
               </td>
               <td class="py-3.5 px-3">${a.anomaly_card_count > 0 ? `<span class="px-2.5 py-0.5 rounded-full bg-red-50 text-[#D70015] font-mono font-semibold text-[11px]">异常 ${a.anomaly_card_count} 张</span>` : '<span class="text-[#86868B]">平稳</span>'}</td>
@@ -422,11 +432,12 @@ window.App = (() => {
     }
   }
 
-  async function loadCustomersTable() {
+  async function loadCustomersTable(ticket) {
     const p = new URLSearchParams({ page: String(state.ws.page), page_size: String(state.ws.page_size) });
     if (state.selectedManager) p.set('manager', state.selectedManager);
     if (state.ws.search) p.set('search', state.ws.search);
     const res = await api(`/api/customers?${p.toString()}`);
+    if (ticket !== workspaceSeq) return;
     state.ws.total = Number(res.total || 0);
     const thead = document.getElementById('wsTableHead');
     const tbody = document.getElementById('wsTableBody');
@@ -475,8 +486,9 @@ window.App = (() => {
     } catch (_) {}
   }
 
-  async function loadNotificationsTable() {
+  async function loadNotificationsTable(ticket) {
     const res = await api(`/api/notifications?page=${state.ws.page}&page_size=${state.ws.page_size}`);
+    if (ticket !== workspaceSeq) return;
     state.ws.total = Number(res.total || 0);
     setText('wsNotifCount', fmtInt(state.ws.total));
     setText('syncNotifNum', fmtInt(state.ws.total));
@@ -523,12 +535,26 @@ window.App = (() => {
 
   // ==================== Detail Drawer & Tongtong Strategy ====================
   async function openDrawer(alertId, autoAi = false) {
-    state.activeAlertId = alertId;
+    const ticket = ++drawerSeq;
+    state.activeAlertId = state.activeDetail = null;
+    const drawer = document.getElementById('detailDrawer');
+    drawer.setAttribute('aria-busy', 'true');
     closeSpotlight();
     document.getElementById('drawerBackdrop')?.classList.remove('hidden');
     document.getElementById('detailDrawer')?.classList.remove('translate-x-full');
 
-    const detail = await api(`/api/alerts/${encodeURIComponent(alertId)}`);
+    let detail;
+    try {
+      detail = await api(`/api/alerts/${encodeURIComponent(alertId)}`);
+    } catch (err) {
+      if (ticket === drawerSeq) { closeDrawer(); toast(err.message, 'error'); }
+      return;
+    }
+    if (ticket !== drawerSeq) return;
+    drawer.removeAttribute('aria-busy');
+    state.activeAlertId = alertId;
+    document.getElementById('drwGenAiBtn').disabled = false;
+    setText('drwGenAiBtn', '生成/刷新策略');
     state.activeDetail = detail;
     const a = detail.alert || {};
 
@@ -557,6 +583,7 @@ window.App = (() => {
       : '<tr><td colspan="5" class="py-5 text-center text-[#86868B]">暂无明细</td></tr>';
 
     setTimeout(() => {
+      if (ticket !== drawerSeq) return;
       RiskCharts?.renderDrawerGaugeChart('chartDrawerGauge', a, Number(state.rules.postpaid_threshold_pct || 95));
       RiskCharts?.renderDrawerTrendChart('chartDrawerTrend', detail.monthly_trend || []);
     }, 100);
@@ -572,12 +599,15 @@ window.App = (() => {
   }
 
   function closeDrawer() {
+    ++drawerSeq;
+    state.activeAlertId = state.activeDetail = null;
     document.getElementById('drawerBackdrop')?.classList.add('hidden');
     document.getElementById('detailDrawer')?.classList.add('translate-x-full');
   }
 
   async function generateAiAdvice(forceRefresh = true) {
     if (!state.activeAlertId) return;
+    const ticket = drawerSeq;
     const btn = document.getElementById('drwGenAiBtn');
     const box = document.getElementById('drwAiContent');
     if (btn) { btn.disabled = true; btn.textContent = '通通推演中...'; }
@@ -586,12 +616,13 @@ window.App = (() => {
       const res = await api(`/api/alerts/${encodeURIComponent(state.activeAlertId)}/ai-advice`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ force_refresh: forceRefresh })
       });
+      if (ticket !== drawerSeq) return;
       if (state.activeDetail) state.activeDetail.ai_advice = res;
       renderAiAdvice(res.advice || res, res.mode || 'offline_fallback', true);
     } catch (e) {
       toast(`生成失败：${e.message}`, 'error');
     } finally {
-      if (btn) { btn.disabled = false; btn.textContent = '生成/刷新策略'; }
+      if (ticket === drawerSeq && btn) { btn.disabled = false; btn.textContent = '生成/刷新策略'; }
     }
   }
 
@@ -679,7 +710,7 @@ window.App = (() => {
   }
 
   function batchNotifyActive() {
-    const ids = state.ws.items.filter((a) => a.status !== 'resolved').slice(0, 10).map((a) => a.alert_id);
+    const ids = state.ws.items.filter((a) => a.status !== 'resolved' && a.severity !== 'medium').slice(0, 10).map((a) => a.alert_id);
     sendNotifications(ids, 'sms', 'both', '');
   }
 
@@ -725,11 +756,17 @@ window.App = (() => {
     }
   }
 
-  async function saveRules(patch) {
+  let rulesQueue = Promise.resolve();
+  function saveRules(patch) {
+    rulesQueue = rulesQueue.then(() => applyRules(patch));
+    return rulesQueue;
+  }
+
+  async function applyRules(patch) {
     try {
       const res = await api('/api/rules', {
         method: 'PUT', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...state.rules, ...patch })
+        body: JSON.stringify(patch)
       });
       state.rules = { ...state.rules, ...(res.rules || patch) };
       syncRulesUI();
@@ -742,8 +779,11 @@ window.App = (() => {
   }
 
   async function handleFileSelected(file) {
+    const ticket = ++previewSeq;
     if (!file) return;
-    state.pendingUploadFile = file;
+    state.pendingUploadFile = null;
+    state.pendingMapping = {};
+    document.getElementById('mappingFieldsGrid').textContent = '识别表头中…';
     document.getElementById('mappingPreviewArea')?.classList.remove('hidden');
     document.getElementById('uploadQualityReport')?.classList.add('hidden');
     setText('uploadFileName', `${file.name} (${(file.size / 1024).toFixed(1)} KB)`);
@@ -751,13 +791,16 @@ window.App = (() => {
     fd.append('file', file);
     try {
       const prev = await api('/api/ingest/preview-columns', { method: 'POST', body: fd });
+      if (ticket !== previewSeq) return;
+      state.pendingUploadFile = file;
       const cols = prev.columns || [];
       const sug = prev.suggested_mapping || {};
       state.pendingMapping = { ...sug };
       const fields = [
         ['iccid', 'ICCID*'], ['customer_id', '客户编码/设备账户'], ['account_id', '运营商账户ID*'],
         ['account_manager', '客户经理'], ['plan_name', '资费计划'], ['used_mb', '周期累计用量(MB)'],
-        ['pool_total_mb', '共享池总量'], ['card_status', 'SIM卡状态'], ['issue_date', '发货/开卡日'], ['expire_date', '套餐到期日']
+        ['pool_total_mb', '共享池总量'], ['card_status', 'SIM卡状态'], ['issue_date', '发货/开卡日'], ['expire_date', '套餐到期日'],
+        ['renewal_mode', '续约模式'], ['grace_expire_date', '宽限期到期日'], ['billing_mode', '计费模式']
       ];
       const grid = document.getElementById('mappingFieldsGrid');
       grid.innerHTML = fields.map(([k, l]) => {
@@ -786,8 +829,10 @@ window.App = (() => {
       box.innerHTML = `
         <div>✓ 成功入库 <b>${fmtInt(res.card_count)}</b> 张卡 ｜ 脱敏 <b>${fmtInt(res.masked_fields_count)}</b> 字段 ｜ <b>${res.total_ms} ms</b> ｜ ${esc(q.detected_format || '')}</div>
         ${(q.inferred_plans || []).length ? `<div class="mt-1 font-mono text-[11px]">🧩 ${esc(q.inferred_plans.join('；'))}</div>` : ''}
-        ${q.sci_notation_iccid_count ? `<div class="mt-1 text-amber-800">⚠ 修复科学计数法 ICCID：<b>${q.sci_notation_iccid_count}</b> 条</div>` : ''}
-        ${q.zero_usage_active_cards != null ? `<div class="mt-1 text-[#007AFF]">📊 0流量沉默卡：<b>${fmtInt(q.zero_usage_active_cards)}</b> 张（${q.silent_ratio_pct}%）</div>` : ''}
+        <div>规范卡号 ${fmtInt(q.repaired_iccid_count)} 条 · 异常日期 ${fmtInt(q.invalid_date_count)} 处 · 无效 ${fmtInt(q.invalid_rows)} 行 · 重复 ${fmtInt(q.duplicate_rows)} 行</div>
+        ${q.auto_filled?.length ? `<div class="quality-note">自动补全 · ${esc(q.auto_filled.join('；'))}</div>` : ''}
+        ${q.sci_notation_iccid_count ? `<div class="mt-1 text-amber-800">⚠ 科学计数法 ICCID（原表丢失尾数不可恢复）：<b>${q.sci_notation_iccid_count}</b> 条</div>` : ''}
+        ${q.zero_usage_active_cards != null ? `<div class="mt-1 text-[#007AFF]">📊 已知用量活跃卡 ${fmtInt(q.usage_known_active_cards)} 张，0 流量：<b>${fmtInt(q.zero_usage_active_cards)}</b> 张（${q.silent_ratio_pct}%）</div>` : ''}
       `;
       toast('联通卡表脱敏入库成功！', 'success');
       await Promise.all([refreshCurrent(), loadIngestJobs(), loadAuditLogs()]);
@@ -864,17 +909,19 @@ window.App = (() => {
   }
 
   async function runAiQuery(q) {
+    const ticket = ++querySeq;
     if (!q.trim()) return;
     const box = document.getElementById('aiQueryResult');
     box.classList.remove('hidden');
     box.innerHTML = '<div class="text-xs text-[#007AFF] py-2">通通助手正在查数...</div>';
     const res = await api('/api/ai/query', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ question: q })
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ question: q, manager: state.selectedManager })
     });
+    if (ticket !== querySeq) return;
     box.innerHTML = `
       <div class="p-3 rounded-2xl bg-[#f5f5f7] text-xs text-[#1D1D1F] leading-relaxed">${esc(res.summary)}</div>
       <div class="space-y-1.5">
-        ${(res.items || []).slice(0, 6).map((a) => `
+        ${(res.items || []).map((a) => `
           <div onclick="App.openDrawer('${esc(a.alert_id)}', true)" class="flex items-center justify-between gap-2 p-2.5 rounded-2xl bg-white hover:bg-blue-50/70 border border-black/[0.06] cursor-pointer text-xs transition">
             <div class="flex items-center gap-2 min-w-0">${riskBadge(a.risk_type)}<span class="font-semibold text-[#1D1D1F] truncate">${esc(a.customer_name)}</span></div>
             <div class="flex items-center gap-2.5 shrink-0 font-mono"><span class="text-[#6E6E73]">${esc(a.stage_tag)}</span><b class="text-[#1D1D1F]">${fmtMoney(a.at_risk_revenue)}</b><span class="text-[#007AFF] font-semibold">处置 ›</span></div>
@@ -954,11 +1001,15 @@ window.App = (() => {
 
   function startRemoteH5Sync() {
     if (remoteSyncTimer) clearInterval(remoteSyncTimer);
+    let syncing = false;
     remoteSyncTimer = setInterval(async () => {
-      if (document.visibilityState !== 'visible') return;
+      if (document.visibilityState !== 'visible' || syncing) return;
+      syncing = true;
+      const ticket = overviewSeq;
       try {
         const q = state.selectedManager ? `?manager=${encodeURIComponent(state.selectedManager)}` : '';
         const ov = await api(`/api/dashboard/overview${q}`);
+        if (ticket !== overviewSeq) return;
         const resCount = Number(ov.kpi?.resolved_alerts || 0);
         if (lastSyncedResolved !== null && resCount > lastSyncedResolved) {
           const delta = resCount - lastSyncedResolved;
@@ -968,7 +1019,7 @@ window.App = (() => {
         } else {
           lastSyncedResolved = resCount;
         }
-      } catch (_) {}
+      } catch (_) {} finally { syncing = false; }
     }, 5000);
   }
 
@@ -1117,7 +1168,8 @@ window.App = (() => {
       }
     });
 
-    document.getElementById('managerSelect')?.addEventListener('change', (e) => { state.selectedManager = e.target.value; state.ws.page = 1; refreshCurrent(); });
+    document.getElementById('managerSelect')?.addEventListener('change', (e) => { ++workspaceSeq; ++topSeq; ++querySeq; state.ws.items = []; state.selectedManager = e.target.value;
+      document.getElementById('aiQueryResult').replaceChildren(); state.ws.page = 1; refreshCurrent(); });
     document.getElementById('quickSimulateBtn')?.addEventListener('click', () => runSimulate(100000));
     document.getElementById('roiRecoverySlider')?.addEventListener('input', updateRoi);
 
@@ -1192,7 +1244,11 @@ window.App = (() => {
     // Keyboard shortcuts (Ctrl+K / Cmd+K for Spotlight, ESC to close)
     document.addEventListener('keydown', (e) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openSpotlight(); }
-      if (e.key === 'Escape') { closeSpotlight(); closeDrawer(); closeQrFullscreen(); }
+      if (e.key === 'Escape' && !e.isComposing) {
+        if (!document.getElementById('spotlightMask').classList.contains('hidden')) closeSpotlight();
+        else if (!document.getElementById('qrFullscreenModal').classList.contains('hidden')) closeQrFullscreen();
+        else closeDrawer();
+      }
     });
   }
 

@@ -47,7 +47,7 @@ window.RiskCharts = (() => {
   function formatWan(val) {
     const n = Number(val || 0);
     if (n >= 10000) return `¥${(n / 10000).toFixed(2)}万`;
-    return `¥${n.toLocaleString('zh-CN', { maximumFractionDigits: 0 })}`;
+    return `¥${n.toLocaleString('zh-CN', { maximumFractionDigits: 2 })}`;
   }
 
   function resizeAll() {
@@ -118,7 +118,7 @@ window.RiskCharts = (() => {
       const baseColor = COLORS[p.risk_type] || '#007AFF';
       const val = isPoolPctMode
         ? Number(p.risk_score || 0)
-        : Number(((p.at_risk_revenue || 0) / 10000).toFixed(2));
+        : Number(p.at_risk_revenue || 0) / 10000;
       return {
         value: val,
         meta: p,
@@ -144,9 +144,9 @@ window.RiskCharts = (() => {
           if (!item) return '';
           return `
             <div style="min-width:220px;line-height:1.65">
-              <div style="font-weight:700;color:#1D1D1F;margin-bottom:2px">${item.customer_name}</div>
-              <div style="color:#6E6E73;font-size:11px">${RISK_LABELS[item.risk_type] || item.risk_type} ｜ <span style="color:#007AFF;font-family:monospace">${item.account_id}</span></div>
-              <div style="margin-top:6px;display:flex;justify-content:space-between"><span>预警阶段</span><b style="color:#D70015">${item.stage_tag}</b></div>
+              <div style="font-weight:700;color:#1D1D1F;margin-bottom:2px">${echarts.format.encodeHTML(String(item.customer_name))}</div>
+              <div style="color:#6E6E73;font-size:11px">${RISK_LABELS[item.risk_type] || item.risk_type} ｜ <span style="color:#007AFF;font-family:monospace">${echarts.format.encodeHTML(String(item.account_id))}</span></div>
+              <div style="margin-top:6px;display:flex;justify-content:space-between"><span>预警阶段</span><b style="color:#D70015">${echarts.format.encodeHTML(String(item.stage_tag))}</b></div>
               <div style="display:flex;justify-content:space-between"><span>风险敞口</span><b style="color:#1D1D1F">${formatWan(item.at_risk_revenue)}</b></div>
               <div style="display:flex;justify-content:space-between"><span>涉险卡数</span><b style="color:#007AFF">${Number(item.card_count || 0).toLocaleString()} 张</b></div>
               <div style="margin-top:6px;font-size:11px;font-weight:600;color:#059669">点击此条打开通通助手一户一策 →</div>
@@ -166,7 +166,7 @@ window.RiskCharts = (() => {
         data: categories,
         axisLine: { lineStyle: { color: COLORS.axisLine } },
         axisTick: { show: false },
-        axisLabel: { color: '#1D1D1F', fontSize: 11.5, fontWeight: 500 }
+        axisLabel: { color: '#1D1D1F', fontSize: 11.5, fontWeight: 500, width: 198, overflow: 'truncate', interval: 0 }
       },
       series: [
         {
@@ -375,9 +375,11 @@ window.RiskCharts = (() => {
     const chart = getOrInit(containerId);
     if (!chart) return;
     const list = Array.isArray(trend) ? trend : [];
+    const small = list.every(x => x.used_gb == null || Number(x.used_gb) < 1);
+    const unit = small ? 'MB' : 'GB';
     const months = list.map((x) => x.month);
     const values = list.map((x) => ({
-      value: x.used_gb == null ? null : Number(x.used_gb),
+      value: x.used_gb == null ? null : Number((Number(x.used_gb) * (small ? 1024 : 1)).toFixed(4)),
       itemStyle: x.overage_risk ? { color: '#FF3B30', borderColor: '#fff', borderWidth: 2 } : { color: '#007AFF' }
     }));
 
@@ -387,10 +389,10 @@ window.RiskCharts = (() => {
         tooltip: { ...TOOLTIP_STYLE, trigger: 'axis' },
         grid: { top: 18, left: 44, right: 14, bottom: 24 },
         xAxis: { type: 'category', data: months, axisLine: { lineStyle: { color: COLORS.axisLine } }, axisLabel: { color: COLORS.axisText, fontSize: 10 } },
-        yAxis: { type: 'value', splitNumber: 3, axisLabel: { color: COLORS.axisText, fontSize: 10, formatter: '{value}G' }, splitLine: { lineStyle: { color: COLORS.gridLine } } },
+        yAxis: { type: 'value', splitNumber: 3, axisLabel: { color: COLORS.axisText, fontSize: 10, formatter: '{value}' + unit }, splitLine: { lineStyle: { color: COLORS.gridLine } } },
         series: [
           {
-            name: '月流量(GB)',
+            name: '月流量 (' + unit + ')',
             type: 'line',
             smooth: true,
             symbolSize: 7,

@@ -1,4 +1,6 @@
 import json
+from collections import OrderedDict
+from threading import RLock
 import sqlite3
 from contextlib import contextmanager
 from datetime import datetime
@@ -31,6 +33,9 @@ def connect(write=False):
         c.execute("PRAGMA synchronous=NORMAL")
         c.execute("BEGIN IMMEDIATE" if write else "BEGIN")
         yield c
+        # Version and data become visible in the same WAL commit, including across workers.
+        if c.total_changes:
+            put(c, "data_version", uuid4().hex)
         c.commit()
     finally:
         c.close()
@@ -88,7 +93,80 @@ def rules(c):
     return Rules(**get(c, "rules", {}))
 
 
+_lock = RLock()
+_cache = OrderedDict()
+_reader = None
+_reader_path = None
+
+
+def close_reader():
+    global _reader
+    with _lock:
+        if _reader is not None:
+            _reader.close()
+            _reader = None
+        _cache.clear()
+
+
+def peek(key):
+    """Only a non-waiting version check runs on the event loop."""
+    if not _lock.acquire(blocking=False):
+        return None
+    try:
+        if _reader is None or _reader_path != DB:
+            return None
+        version = get(_reader, "data_version") or get(_reader, "version")
+        token = (DB, version, key)
+        if version and token in _cache:
+            _cache.move_to_end(token)
+            return _cache[token]
+    except sqlite3.OperationalError:
+        # Busy or schema change: let the worker use a normal read transaction.
+        return None
+    finally:
+        _lock.release()
+
+
+def read_cached(key, build):
+    global _reader, _reader_path
+    with _lock:
+        if _reader is None or DB != _reader_path:
+            close_reader()
+            _reader = sqlite3.connect(DB, check_same_thread=False, timeout=0, isolation_level=None)
+            _reader.execute("PRAGMA query_only=ON")
+            _reader_path = DB
+    # Cold builds read both the version and content from the same WAL snapshot.
+    with connect() as c:
+        return cached(c, key, lambda: build(c))
+
+
+def cached(c, key, compute):
+    """Read-only values. Never publish a writer's uncommitted snapshot."""
+    if c.total_changes:
+        return compute()
+    version = get(c, "data_version") or get(c, "version")
+    if not version:
+        return compute()
+    token = (DB, version, key)
+    with _lock:
+        if token in _cache:
+            _cache.move_to_end(token)
+            return _cache[token]
+    value = compute()
+    with _lock:
+        _cache[token] = value
+        if len(_cache) > 32:
+            _cache.popitem(last=False)
+    return value
+
+
 def load(c, ref_date=None):
+    if ref_date and str(ref_date) != get(c, "ref"):
+        return _load(c, ref_date)
+    return cached(c, "snapshot", lambda: _load(c))
+
+
+def _load(c, ref_date=None):
     s = get(c, "snapshot")
     if ref_date and str(ref_date) != s["ref_date"]:
         s = scan(pd.read_sql_query("SELECT * FROM cards", c), ref_date, rules(c))
@@ -114,10 +192,11 @@ def rebuild(c, ref, config, cards=None, source="simulate", quality=None, start=N
         c.execute("DELETE FROM cards")
         columns = [x[1] for x in c.execute("PRAGMA table_info(cards)")]
         # sqlite3 consumes native tuples in batches. No per-card business logic.
-        values = cards[columns].to_numpy(dtype=object)
         stmt = "INSERT INTO cards VALUES (" + ",".join("?" for _ in columns) + ")"
-        for offset in range(0, len(values), 5000):
-            c.executemany(stmt, values[offset:offset + 5000].tolist())
+        ordered = cards[columns]
+        for offset in range(0, len(cards), 10000):
+            chunk = ordered.iloc[offset:offset + 10000]
+            c.executemany(stmt, chunk.to_numpy(dtype=object).tolist())
     write_ms = elapsed(t)
     c.execute("DELETE FROM details")
     c.executemany("INSERT INTO details VALUES(?,?,NULL)",

@@ -50,7 +50,7 @@
         <div class="flex items-center gap-3">
           <img src="/assets/tongtong-mascot.svg" alt="通通助手" class="w-11 h-11 rounded-full border border-black/[0.08] shadow-xs shrink-0" />
           <form id="aiQueryForm" class="flex-1 flex items-center gap-2">
-            <input id="aiQueryInput" type="text" placeholder="问问通通助手：本月25号最容易超套的前5个账户？或 下月宽限期到期大户？"
+            <input id="aiQueryInput" type="text" placeholder="例如 张伟负责的车联网预付费敞口超5万 Top 5"
               class="flex-1 bg-transparent text-sm sm:text-base text-[#1D1D1F] placeholder-[#86868B] focus:outline-none" />
             <button type="submit" class="btn-blue px-4 py-1.5 rounded-full text-xs font-semibold shrink-0">查数</button>
           </form>
@@ -378,8 +378,8 @@
           <!-- Step 1: SIM Table -->
           <div class="space-y-3">
             <label id="dropZone" class="block border-2 border-dashed border-black/12 hover:border-[#007AFF] rounded-2xl p-5 text-center cursor-pointer bg-[#f5f5f7]/70 hover:bg-blue-50/40 transition">
-              <input id="fileUploadInput" type="file" accept=".csv,.xlsx,.xls" class="hidden" />
-              <div class="text-xs font-semibold text-[#1D1D1F]">① 上传联通 SIM 卡明细表（.csv / .xlsx）</div>
+              <input id="fileUploadInput" type="file" accept=".csv,.tsv,.xlsx" class="hidden" />
+              <div class="text-xs font-semibold text-[#1D1D1F]">① 上传联通 SIM 卡明细表（.csv / .tsv / .xlsx）</div>
               <div class="text-[11px] text-[#86868B] mt-1">原生识别 Jasper 26 列导出格式，先预览映射再入库</div>
             </label>
             <div id="mappingPreviewArea" class="hidden space-y-3 bg-[#f5f5f7] rounded-2xl p-4">
@@ -400,8 +400,8 @@
             </div>
             <div class="flex items-center gap-2">
               <label class="flex-1 btn-ghost px-4 py-2 rounded-full text-xs font-medium text-center cursor-pointer">
-                <input id="contactsFileInput" type="file" accept=".csv,.xlsx,.xls" class="hidden" />
-                选择客户经理归属表 (.csv / .xlsx) 并立即关联
+                <input id="contactsFileInput" type="file" accept=".csv,.tsv,.xlsx" class="hidden" />
+                选择客户经理归属表 (.csv / .tsv / .xlsx) 并立即关联
               </label>
             </div>
             <div id="contactsMergeReport" class="hidden rounded-xl bg-blue-50 border border-blue-200 p-3 text-xs text-[#0066D6]"></div>
@@ -415,11 +415,12 @@
             <h3 class="text-lg font-bold text-[#1D1D1F] mt-0.5">百十万卡性能压测 & 25 日定时调度</h3>
             <p class="text-xs text-[#6E6E73] mt-1">支持十万至二十万级仿真数据秒级压测；遇联通系统登录鉴权拦截时自动挂起切人工上传接管。</p>
           </div>
-          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+          <div class="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
             <button onclick="App.runSimulate(10000)" class="btn-ghost py-3 rounded-2xl text-center"><div class="font-mono font-bold text-sm">10,000</div><div class="text-[10.5px] text-[#86868B]">快速</div></button>
             <button onclick="App.runSimulate(50000)" class="btn-ghost py-3 rounded-2xl text-center"><div class="font-mono font-bold text-sm text-[#007AFF]">50,000</div><div class="text-[10.5px] text-[#86868B]">标准</div></button>
             <button onclick="App.runSimulate(100000)" class="btn-ghost py-3 rounded-2xl text-center !border-red-200 !bg-red-50/50"><div class="font-mono font-bold text-sm text-[#D70015]">100,000</div><div class="text-[10.5px] text-red-700/70">十万压测</div></button>
             <button onclick="App.runSimulate(200000)" class="btn-ghost py-3 rounded-2xl text-center !border-amber-200 !bg-amber-50/50"><div class="font-mono font-bold text-sm text-amber-700">200,000</div><div class="text-[10.5px] text-amber-700/70">二十万</div></button>
+            <button onclick="App.runSimulate(500000)" class="btn-ghost py-3 rounded-2xl text-center"><div class="font-mono font-bold text-sm">500,000</div><div class="text-[10.5px]">五十万</div></button>
           </div>
           <div id="lastBenchmarkBox" class="rounded-2xl bg-[#f5f5f7] p-3.5 text-xs font-mono text-[#6E6E73]">最近扫描：等待触发或已自动就绪</div>
           <div class="flex flex-wrap gap-2.5">
@@ -449,7 +450,7 @@
             <div><label class="block text-[#6E6E73] mb-1">挽回率假设(%)</label><input name="recovery_rate_pct" type="number" class="apple-input w-full font-mono" value="45" /></div>
             <div class="flex items-end pb-2">
               <label class="inline-flex items-center gap-2 cursor-pointer font-medium">
-                <input name="prepaid_skip_auto_renew" type="checkbox" checked class="w-4 h-4 accent-[#34C759]" />跳过自动续约
+                <input name="prepaid_skip_auto_renew" type="checkbox" checked disabled class="w-4 h-4 accent-[#34C759]" />跳过自动续约
               </label>
             </div>
             <div class="col-span-2 sm:col-span-3 pt-1 flex justify-end">

@@ -1,5 +1,8 @@
 import atexit
 import csv
+import gzip
+from datetime import datetime
+from urllib.parse import urlsplit
 import io
 import json
 import os
@@ -16,7 +19,8 @@ from typing import Literal
 import httpx
 import pandas as pd
 import segno
-from fastapi import FastAPI, Form, HTTPException, Query, UploadFile
+from fastapi.concurrency import run_in_threadpool
+from fastapi import BackgroundTasks, FastAPI, Request, Form, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, Response
@@ -47,9 +51,11 @@ async def lifespan(app):
     with db.connect(True) as c:
         if not c.execute("SELECT 1 FROM cards LIMIT 1").fetchone():
             seed(c, Simulation(card_count=50000))
+    await run_in_threadpool(warm_mobile)
     try:
         yield
     finally:
+        db.close_reader()
         _tunnel.stop(clear_db=False)
 
 
@@ -85,73 +91,95 @@ def health():
                     total_cards=db.get(c, "count"), ref_date=db.get(c, "ref"))
 
 
+def encode_payload(data):
+    raw = json.dumps(data, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode()
+    return raw, gzip.compress(raw, compresslevel=3)
+
+
+def warm_mobile():
+    db.read_cached(("mobile", ""), lambda c: encode_payload(mobile_payload(c, "")))
+
+
+async def cached_json(request, key, build):
+    # Cache the wire representation too. GZipMiddleware skips precompressed bodies.
+    hit = db.peek(key)
+    if hit is None:
+        hit = await run_in_threadpool(db.read_cached, key, lambda c: encode_payload(build(c)))
+    raw, compressed = hit
+    headers = {"Vary": "Accept-Encoding", "Cache-Control": "private, no-store"}
+    if re.search(r"(?:^|,)\s*gzip\s*(?:,|$)", request.headers.get("accept-encoding", ""), re.I):
+        headers["Content-Encoding"] = "gzip"
+        raw = compressed
+    return Response(raw, media_type="application/json", headers=headers)
+
+
 @app.get("/api/dashboard/overview")
-def dashboard(manager: str = "", ref_date: date | Literal[""] = ""):
-    with db.connect() as c:
-        return overview(db.load(c, ref_date), db.rules(c), manager)
+async def dashboard(request: Request, manager: str = "", ref_date: date | Literal[""] = ""):
+    key = ("dashboard", manager, str(ref_date), datetime.now().strftime("%Y%m%d%H%M"))
+    return await cached_json(request, key, lambda c: overview(db.load(c, ref_date), db.rules(c), manager))
 
 
 @app.get("/api/h5/bootstrap")
-def h5_bootstrap(manager: str = ""):
-    """Single lightweight payload for the standalone H5 app (eliminates multi-roundtrip mobile lag)."""
-    with db.connect() as c:
-        snap = db.load(c)
-        rules = db.rules(c)
-        ov = overview(snap, rules, manager)
-        rows = snap["alerts"]
-        if manager:
-            rows = [a for a in rows if a["account_manager"] == manager]
-        cached_ai = {
-            r["alert_id"]: json.loads(r["advice"])
-            for r in c.execute("SELECT alert_id, advice FROM details WHERE advice IS NOT NULL AND advice != ''")
-        }
-        # Balanced per-line top alerts + resolved items so client-side filter switching is 0ms
-        picked, seen = [], set()
-        for rt in (POST, PRE, "grace_expire"):
-            line_rows = [a for a in rows if a["risk_type"] == rt and a["status"] != "resolved"]
-            line_rows.sort(key=lambda x: (-x["priority_score"], -x["at_risk_revenue"]))
-            for a in line_rows[:20]:
-                if a["alert_id"] not in seen:
-                    seen.add(a["alert_id"])
-                    picked.append(a)
-        resolved_rows = [a for a in rows if a["status"] == "resolved"]
-        resolved_rows.sort(key=lambda x: (-x["priority_score"], -x["at_risk_revenue"]))
-        for a in resolved_rows[:20]:
+async def h5_bootstrap(request: Request, manager: str = ""):
+    return await cached_json(request, ("mobile", manager), lambda c: mobile_payload(c, manager))
+
+
+def mobile_payload(c, manager):
+    snap = db.load(c)
+    rules = db.rules(c)
+    ov = overview(snap, rules, manager)
+    rows = [a for a in snap["alerts"] if a["severity"] != "medium"]
+    if manager and manager != "all":
+        rows = [a for a in rows if a["account_manager"] == manager]
+    cached_ai = {
+        r["alert_id"]: json.loads(r["advice"])
+        for r in c.execute("SELECT alert_id, advice FROM details WHERE advice IS NOT NULL AND advice != ''")
+    }
+    # Balanced per-line top alerts + resolved items so client-side filter switching is 0ms
+    picked, seen = [], set()
+    for rt in (POST, PRE, "grace_expire"):
+        line_rows = [a for a in rows if a["risk_type"] == rt and a["status"] != "resolved"]
+        line_rows.sort(key=lambda x: (-x["priority_score"], -x["at_risk_revenue"]))
+        for a in line_rows[:20]:
             if a["alert_id"] not in seen:
                 seen.add(a["alert_id"])
                 picked.append(a)
-        picked.sort(key=lambda x: (-x["priority_score"], -x["at_risk_revenue"]))
-
-        compact_alerts = []
-        for a in picked:
-            cached = cached_ai.get(a["alert_id"])
-            adv = cached["advice"] if cached and isinstance(cached.get("advice"), dict) else advisor.template(a)
-            mode = cached.get("mode", "instant_local") if cached else "instant_local"
-            compact_alerts.append(dict(
-                alert_id=a["alert_id"],
-                customer_name=a["customer_name"],
-                account_id=a["account_id"],
-                account_manager=a["account_manager"],
-                industry=a["industry"],
-                risk_type=a["risk_type"],
-                severity=a["severity"],
-                stage_tag=a["stage_tag"],
-                card_count=a["card_count"],
-                metric_primary=a["metric_primary"],
-                metric_unit=a["metric_unit"],
-                at_risk_revenue=a["at_risk_revenue"],
-                priority_score=a["priority_score"],
-                reason_tags=a["reason_tags"],
-                status=a["status"],
-                ai_mode=mode,
-                instant_advice=dict(
-                    call_script=adv.get("call_script", ""),
-                    customer_sms=adv.get("customer_sms", ""),
-                    financial_tip=adv.get("financial_tip", ""),
-                ),
-            ))
-
-        custs = customer_profiles(snap, manager=manager)[:25]
+    resolved_rows = [a for a in rows if a["status"] == "resolved"]
+    resolved_rows.sort(key=lambda x: (-x["priority_score"], -x["at_risk_revenue"]))
+    for a in resolved_rows[:20]:
+        if a["alert_id"] not in seen:
+            seen.add(a["alert_id"])
+            picked.append(a)
+    picked.sort(key=lambda x: (-x["priority_score"], -x["at_risk_revenue"]))
+    compact_alerts = []
+    for a in picked:
+        cached = cached_ai.get(a["alert_id"])
+        adv = cached["advice"] if cached and isinstance(cached.get("advice"), dict) else advisor.template(a)
+        mode = cached.get("mode", "instant_local") if cached else "instant_local"
+        compact_alerts.append(dict(
+            alert_id=a["alert_id"],
+            customer_name=a["customer_name"],
+            account_id=a["account_id"],
+            account_manager=a["account_manager"],
+            industry=a["industry"],
+            risk_type=a["risk_type"],
+            severity=a["severity"],
+            stage_tag=a["stage_tag"],
+            card_count=a["card_count"],
+            metric_primary=a["metric_primary"],
+            metric_unit=a["metric_unit"],
+            at_risk_revenue=a["at_risk_revenue"],
+            priority_score=a["priority_score"],
+            reason_tags=a["reason_tags"],
+            status=a["status"],
+            ai_mode=mode,
+            instant_advice=dict(
+                call_script=adv.get("call_script", ""),
+                customer_sms=adv.get("customer_sms", ""),
+                financial_tip=adv.get("financial_tip", ""),
+            ),
+        ))
+    custs = customer_profiles(snap, manager=manager)[:25]
     k = ov["kpi"]
     return dict(
         ref_date=ov["ref_date"],
@@ -175,11 +203,13 @@ def find(c, alert_id):
 
 
 def filtered(c, risk_type, severity="", status="", stage_tag="", manager="", search=""):
-    rows = db.load(c)["alerts"]
+    rows = list(db.load(c)["alerts"])
     for key, value in dict(risk_type=risk_type, severity=severity, status=status, account_manager=manager).items():
         if value and value != "all":
             rows = [a for a in rows if a[key] == value]
-    if stage_tag and stage_tag != "all":
+    if stage_tag == "actionable":
+        rows = [a for a in rows if a["severity"] != "medium" and a["status"] != "resolved"]
+    elif stage_tag and stage_tag != "all":
         rows = [a for a in rows if stage_tag in a["stage_tag"]]
     if search:
         rows = [a for a in rows if any(search.lower() in a[k].lower() for k in
@@ -215,10 +245,10 @@ def detail(alert_id: str):
     trend = []
     for i, factor in enumerate([.68, .76, .72, .84, .91, 1.]):
         known = demo or i == 5
-        trend.append(dict(month=str(ref - (5-i)), used_gb=round(d["used_gb"] * factor, 2) if known else None,
+        trend.append(dict(month=str(ref - (5-i)), used_gb=round(d["used_gb"] * factor, 8) if known else None,
                           active_cards=round(d["active_cards"] * (.9 + i * .02)) if known else None,
                           overage_risk=bool(known and a["risk_type"] == POST and a["metric_primary"] * factor >= threshold)))
-    return dict(alert=a, sample_cards=d["sample_cards"], monthly_trend=trend, notifications=history,
+    return dict(alert=dict(a, instant_advice=advisor.template(a)), sample_cards=d["sample_cards"], monthly_trend=trend, notifications=history,
                 ai_advice=json.loads(advice) if advice else None)
 
 
@@ -239,8 +269,9 @@ async def advice(alert_id: str, body: Refresh = Refresh()):
 
 
 def set_state(c, a, status):
-    a.update(status=status, updated_at=db.now())
+    a = dict(a, status=status, updated_at=db.now())
     c.execute("INSERT OR REPLACE INTO states VALUES(?,?,?)", (a["alert_id"], status, a["updated_at"]))
+    return a
 
 
 def redact(text):
@@ -253,7 +284,7 @@ def change(alert_id: str, body: Update):
         a = find(c, alert_id)
         cancel = int(body.status == "resolved" and a["status"] != "resolved" and
                      a["risk_type"] == PRE and "首次" in a["stage_tag"])
-        set_state(c, a, body.status)
+        a = set_state(c, a, body.status)
         db.audit(c, "status_changed", f"{alert_id} {body.status} 取消{cancel}条 {redact(body.note)}",
                  operator=redact(body.operator), role="manager")
         return dict(alert=a, cancelled_reminders=cancel)
@@ -276,6 +307,16 @@ def _detect_provider(url: str, declared: str) -> str:
     if "dingtalk" in low:
         return "dingtalk"
     return "wecom"
+
+
+def mobile_origin(cfg):
+    url = urlsplit(cfg.get("h5_base_url") or "http://127.0.0.1:8000")
+    if url.scheme not in ("http", "https") or not url.hostname:
+        return "http://127.0.0.1:8000"
+    host = url.hostname
+    if ":" in host:
+        host = f"[{host}]"
+    return f"{url.scheme}://{host}" + (f":{url.port}" if url.port else "")
 
 
 def _dispatch_webhook(cfg: dict, title: str, text: str) -> dict:
@@ -329,11 +370,11 @@ def send(body: Send):
                     skipped += 1
         if items and wh_cfg.get("enabled") and wh_cfg.get("url"):
             first = items[0]
-            h5_link = f"{wh_cfg.get('h5_base_url', 'http://127.0.0.1:8000').rstrip('/')}/m?alert_id={first['alert_id']}"
+            h5_link = f"{mobile_origin(wh_cfg)}/m?alert_id={first['alert_id']}"
             webhook_res = _dispatch_webhook(
                 wh_cfg,
                 f"【中国联通 · 通通助手风险预警】已触发 {len(items)} 条聚合提醒",
-                f"{first['content']}\n移动处置入口：{h5_link}",
+                f"请在通通助手核查风险并登记处置结果。\n移动处置入口：{h5_link}",
             )
         db.audit(c, "simulated_send", f"{body.channel} 下发{len(items)}条，拦截{skipped}条，Webhook={webhook_res.get('dispatched')}")
     return dict(sent_count=len(items), dedup_skipped=skipped, items=items, webhook=webhook_res)
@@ -354,7 +395,8 @@ def rules():
 
 
 @app.put("/api/rules")
-def update_rules(body: dict):
+def update_rules(background: BackgroundTasks, body: dict):
+    background.add_task(warm_mobile)
     with db.connect(True) as c:
         try:
             config = Rules(**(db.rules(c).model_dump() | body))
@@ -377,7 +419,8 @@ def preview(file: UploadFile):
 
 
 @app.post("/api/ingest/upload")
-def upload(file: UploadFile, mapping_json: str = Form("")):
+def upload(background: BackgroundTasks, file: UploadFile, mapping_json: str = Form("")):
+    background.add_task(warm_mobile)
     t = perf_counter()
     try:
         custom = json.loads(mapping_json or "{}")
@@ -392,7 +435,8 @@ def upload(file: UploadFile, mapping_json: str = Form("")):
 
 
 @app.post("/api/ingest/simulate")
-def simulate_api(body: Simulation):
+def simulate_api(background: BackgroundTasks, body: Simulation):
+    background.add_task(warm_mobile)
     with db.connect(True) as c:
         return seed(c, body)
 
@@ -414,7 +458,7 @@ def trigger(body: Demo):
 @app.post("/api/ai/query")
 def query(body: Question):
     with db.connect(True) as c:
-        result = advisor.query(body.question, db.load(c))
+        result = advisor.query(body.question, db.load(c), body.manager)
         db.audit(c, "ai_query", f"本地查询命中{result['matched_count']}条")
         return result
 
@@ -442,14 +486,16 @@ def export(risk_type: str = "all", manager: str = ""):
 
 
 @app.get("/api/customers")
-def customers(manager: str = "", search: str = "", page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=200)):
-    with db.connect() as c:
-        rows = customer_profiles(db.load(c), manager=manager, search=search)
-    return dict(total=len(rows), page=page, page_size=page_size, items=rows[(page - 1) * page_size : page * page_size])
+async def customers(request: Request, manager: str = "", search: str = "", page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=200)):
+    def build(c):
+        rows = db.cached(c, ("profiles", manager, search), lambda: customer_profiles(db.load(c), manager, search))
+        return dict(total=len(rows), page=page, page_size=page_size, items=rows[(page - 1) * page_size : page * page_size])
+    return await cached_json(request, ("customers", manager, search, page, page_size), build)
 
 
 @app.post("/api/ingest/upload-contacts")
-def upload_contacts(file: UploadFile):
+def upload_contacts(background: BackgroundTasks, file: UploadFile):
+    background.add_task(warm_mobile)
     t = perf_counter()
     try:
         mapping_df, masked_cnt = cleaner.clean_contacts(cleaner.read(file))
@@ -536,7 +582,7 @@ def test_webhook():
         res = _dispatch_webhook(
             cfg,
             "【中国联通 · 通通助手】Webhook 连通性测试成功",
-            f"当前系统已接入真实推送通道，移动处置端：{cfg.get('h5_base_url', 'http://127.0.0.1:8000').rstrip('/')}/m",
+            f"当前系统已接入真实推送通道，移动处置端：{mobile_origin(cfg)}/m",
         )
         db.audit(c, "webhook_test", json.dumps(res, ensure_ascii=False))
     return res

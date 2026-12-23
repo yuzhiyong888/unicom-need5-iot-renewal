@@ -137,7 +137,7 @@ def test_workflow(api):
 @pytest.mark.parametrize("ext", ["csv", "xlsx"])
 def test_import(api, ext):
     raw = pd.DataFrame([{"卡号":"0012345678901234", "客户编码":"0008", "客户名称":"秘密企业", "客户经理":"王强",
-                         "自定义列":"0002", "计费模式":"预付费单连接", "套餐到期日":"2026-07-26",
+                         "自定义列":"0002", "计费模式":"预付费单连接", "续约模式":"到期停用", "套餐到期日":"2026-07-26",
                          "客户经理手机号":"13711110000", "客户联系人电话":"13922223333", "接入号":"13899991111"}])
     buf = BytesIO()
     if ext == "xlsx":
@@ -307,5 +307,169 @@ def test_h5_customers_contacts_and_webhook(api):
     assert qr.status_code == 200 and "<svg" in qr.text
 
 
+
+
+
+@pytest.mark.parametrize("encoding", ["gbk", "gb18030", "utf-8-sig"])
+def test_tabular_encodings(encoding):
+    from backend.core import cleaner
+    from types import SimpleNamespace
+    text = ("物联网卡号\t计费账户ID\t是否自动续费\t预付费到期日期\t已用流量\t发卡时间\n"
+            "8.9860100000000001234E+19\t0001\t否\t2026年7月28日\t0\t脏日期\n"
+            "00123456789012345678\t0002\t是\t2026/07/28\t\t\n"
+            "00123456789012345679\t0003\t\t2026-07-27\t100\t\n")
+    data = cleaner.read(SimpleNamespace(filename="cards.csv", file=BytesIO(text.encode(encoding))))
+    f, report = cleaner.clean(data)
+    assert len(f) == 3 and report["silent_ratio_pct"] == 50
+    assert report["repaired_iccid_count"] == report["invalid_date_count"] == 1
+    assert f.iccid.tolist()[0] == "898601****1234" and f.iccid.tolist()[1].startswith("00")
+    assert f.account_id.tolist() == ["0001", "0002", "0003"]
+    assert [(a["account_id"], a["severity"]) for a in scan(f)["alerts"]] == [("0001", "critical")]
+
+
+def test_workbook_contract_and_version(api, monkeypatch):
+    buf = BytesIO()
+    with pd.ExcelWriter(buf, engine="openpyxl") as writer:
+        pd.DataFrame({"说明": ["联通物联网"]}).to_excel(writer, sheet_name="说明", index=False)
+        pd.DataFrame({"卡号": ["0000001234567890"], "账户号": ["A101"], "到期处理策略": ["到期停用"],
+                      "套餐到期时间": ["2026-08-08"], "月费": [200]}).to_excel(writer, sheet_name="预付费", index=False)
+        pd.DataFrame({"ICCID": ["0000001234567891"], "客户账号": ["B102"], "发卡日期": ["2025-08-10"],
+                      "激活宽限期截止日期": ["错误"]}).to_excel(writer, sheet_name="宽限期", index=False)
+    files = {"file": ("multi.xlsx", buf.getvalue())}
+    prev = api.post("/api/ingest/preview-columns", files=files).json()
+    assert "0000001234567890" not in str(prev)
+    upload = api.post("/api/ingest/upload", files=files).json()
+    assert upload["card_count"] == 2 and upload["quality"]["auto_filled"]
+    paths = ["/api/dashboard/overview", "/api/customers", "/api/h5/bootstrap"]
+
+    def views():
+        return [api.get(path).json() for path in paths]
+
+    ov, customers, mobile = views()
+    assert mobile["kpi"]["total_cards"] == 2
+    assert mobile["customers"] == customers["items"]
+    assert {a["risk_type"] for a in mobile["alerts"]} == {PRE, GRACE}
+    assert all(a["instant_advice"]["customer_sms"] for a in mobile["alerts"])
+    assert "sample_cards" not in str(mobile)
+    with monkeypatch.context() as patch:
+        patch.setattr(db, "load", lambda *args: pytest.fail("warm response rebuilt"))
+        assert views() == [ov, customers, mobile]
+    aid = next(a["alert_id"] for a in mobile["alerts"] if a["risk_type"] == PRE)
+    with pytest.raises(RuntimeError):
+        with db.connect(True) as c:
+            c.execute("INSERT OR REPLACE INTO states VALUES(?,?,?)", (aid, "resolved", db.now()))
+            assert next(a for a in db.load(c)["alerts"] if a["alert_id"] == aid)["status"] == "resolved"
+            raise RuntimeError("rollback")
+    assert views()[2] == mobile
+    assert api.patch(f"/api/alerts/{aid}/status", json={"status": "resolved"}).status_code == 200
+    ov, customers, mobile = views()
+    assert ov["kpi"]["resolved_alerts"] == mobile["kpi"]["resolved_alerts"] == 1
+    assert sum(x["resolved_alerts"] for x in customers["items"]) == 1
+    assert next(a for a in mobile["alerts"] if a["alert_id"] == aid)["status"] == "resolved"
+    assert api.put("/api/rules", json={"prepaid_first_days": 13, "prepaid_second_days": 3}).status_code == 200
+    ov, customers, mobile = views()
+    assert ov["kpi"]["resolved_alerts"] == mobile["kpi"]["resolved_alerts"] == 0
+    assert sum(x["resolved_alerts"] for x in customers["items"]) == 0
+
+
+def test_combined_query_and_exact_threshold():
+    f = cards(6)
+    f["customer_id"] = list("abcdef")
+    f["industry"] = ["车联网"] * 5 + ["工业网关"]
+    f["account_manager"] = ["张伟(东区)"] * 4 + ["李娜"] * 2
+    f["used_mb"] = [0., 0., 0., 10., 0., 0.]
+    f["monthly_fee"] = [5000., 6000., 50000/12, 9000., 9000., 9000.]
+    snap = scan(f)
+    q = advisor.query("张伟负责的车联网预付费沉默率高且敞口超5万 Top 1", snap)
+    assert q["matched_count"] == 2 and len(q["items"]) == 1
+    assert "132,000.00" in q["summary"]
+    assert advisor.query("张伟预付费敞口≥5万按金额前二", snap)["matched_count"] == 4
+    assert advisor.query("T-15首次提醒", snap)["matched_count"] == 0
+    f["billing_mode"] = "postpaid_pool"
+    f["used_mb"] = 94.999
+    f["pool_total_mb"] = 100.
+    assert all(a["severity"] == "medium" for a in scan(f)["alerts"])
+
+
+def test_external_allowlists(monkeypatch, api):
+    import json
+    import asyncio
+    from importlib import import_module
+    app_module = import_module("backend.app")
+    a = scan(cards(1))["alerts"][0]
+    secret = "真实企业13811112222"
+    a.update(customer_name=secret, industry=secret, account_id=secret, reason_tags=[secret])
+    monkeypatch.setattr(advisor, "KEY", "mock")
+    answer = {"first_action": "先核对停用影响与审批周期"}
+
+    async def mock(self, url, **kwargs):
+        assert secret not in str(kwargs["json"])
+        return httpx.Response(200, request=httpx.Request("POST", url), json={
+            "choices": [{"message": {"content": json.dumps(answer)}}]})
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", mock)
+    assert asyncio.run(advisor.advise(a))["mode"] == "deepseek_online"
+    answer["extra"] = "虚构优惠"
+    assert asyncio.run(advisor.advise(a))["mode"] == "offline_fallback"
+    seen = []
+    monkeypatch.setattr(app_module, "_dispatch_webhook", lambda cfg, title, text: seen.append(text) or {})
+    api.put("/api/webhook", json={"enabled": True, "url": "https://example.invalid",
+                                  "h5_base_url": "https://example.invalid/?name=" + secret})
+    api.post("/api/ingest/simulate", json={"card_count": 10000})
+    aid = api.get("/api/h5/bootstrap").json()["alerts"][0]["alert_id"]
+    api.post("/api/notifications/send", json=dict(alert_ids=[aid], channel="wecom",
+             recipient_role="manager", custom_content=secret))
+    assert seen and "真实企业" not in seen[0] and "13811112222" not in seen[0]
+    api.put("/api/webhook", json={"enabled": False})
+
+
+def test_warm_bootstrap_baseline(api):
+    from statistics import median
+    url = "/api/h5/bootstrap"
+    reference = api.get(url).content
+    times = []
+    for _ in range(15):
+        start = perf_counter()
+        response = api.get(url)
+        times.append((perf_counter() - start) * 1000)
+        assert response.content == reference
+    print("H5 warm TestClient median ms", median(times))
+    # Leave headroom for CI scheduling. The strict budget measures the server-side cache.
+    assert median(times) < 30
+    start = perf_counter()
+    for _ in range(100):
+        assert db.peek(("mobile", "")) is not None
+    assert (perf_counter() - start) * 10 < 5
+
+def test_supplemental_sheet_and_grace_independence():
+    from backend.core import cleaner
+    from types import SimpleNamespace
+
+    buf = BytesIO()
+    with pd.ExcelWriter(buf, engine="openpyxl") as writer:
+        pd.DataFrame({"卡号": ["000123456789012345"], "账户号": ["X"], "套餐到期日": ["2026-08-05"],
+                      "续约方式": ["到期停用"]}).to_excel(writer, sheet_name="预付费", index=False)
+        pd.DataFrame({"ICCID": ["000123456789012345"], "账户号": ["X"],
+                      "宽限期到期日期": [46235]}).to_excel(writer, sheet_name="库存", index=False)
+    data = cleaner.read(SimpleNamespace(filename="cards.xlsx", file=BytesIO(buf.getvalue())))
+    f, report = cleaner.clean(data)
+    assert report["duplicate_rows"] == 1 and len(f) == 1
+    assert {a["risk_type"] for a in scan(f)["alerts"]} == {PRE, GRACE}
+    f["renewal_mode"] = "auto_renew"
+    assert [a["risk_type"] for a in scan(f)["alerts"]] == [GRACE]
+
+
+def test_advice_and_manager_cache_invalidation(api):
+    boot = "/api/h5/bootstrap"
+    all_data = api.get(boot).json()
+    first = all_data["alerts"][0]
+    params = {"manager": first["account_manager"]}
+    subset = api.get(boot, params=params).json()
+    assert subset["kpi"]["total_cards"] < all_data["kpi"]["total_cards"]
+    assert all(x["account_manager"] == params["manager"] for x in subset["alerts"])
+    url = "/api/alerts/" + first["alert_id"] + "/ai-advice"
+    api.post(url, json={"force_refresh": True}).raise_for_status()
+    assert api.get(boot).json()["alerts"][0]["ai_mode"] == "offline_fallback"
+    assert api.get(boot, params=params).json()["alerts"][0]["ai_mode"] == "offline_fallback"
 
 

@@ -21,13 +21,14 @@ class Rules(BaseModel):
 
     @model_validator(mode="after")
     def check_windows(self):
+        self.prepaid_skip_auto_renew = True
         if self.prepaid_second_days >= self.prepaid_first_days:
             raise ValueError("二次提醒天数必须小于首次提醒天数")
         return self
 
 
 class Simulation(BaseModel):
-    card_count: int = Field(100000, ge=10000, le=200000)
+    card_count: int = Field(100000, ge=10000, le=500000)
     ref_date: date = date(2026, 7, 25)
     seed: int = Field(42, ge=0, le=2**32 - 1)
 
@@ -50,6 +51,7 @@ class Refresh(BaseModel):
 
 
 class Question(BaseModel):
+    manager: str = ""
     question: str = Field(min_length=1, max_length=500)
 
 
