@@ -1,14 +1,48 @@
 {
-  "description": "需求 5 脱敏模拟数据结构示例（仅字段契约，不含任何真实客户数据）",
+  "description": "需求 5（SIM 卡业务风险预警平台）脱敏字段契约示例，仅定义字段与中文表头自动映射规则，不含任何真实客户数据",
   "required_fields": [
-    "customer_code",
+    "iccid",
+    "customer_id",
+    "customer_name",
+    "account_id",
+    "account_manager",
+    "billing_mode"
+  ],
+  "optional_fields": [
+    "msisdn",
     "industry",
-    "active_cards",
-    "silent_cards",
-    "monthly_arpu",
-    "days_to_expire",
-    "traffic_mom_change_pct",
-    "fault_count_90d",
-    "overdue_months"
+    "manager_phone",
+    "customer_contact",
+    "plan_name",
+    "monthly_fee",
+    "pool_total_mb",
+    "used_mb",
+    "renewal_mode",
+    "expire_date",
+    "card_status",
+    "issue_date",
+    "grace_period_days",
+    "grace_expire_date"
+  ],
+  "billing_mode_enum": {
+    "postpaid_pool": "后付费灵活共享",
+    "prepaid_single": "预付费单个链接",
+    "prepaid_pool": "预付费灵活共享"
+  },
+  "renewal_mode_enum": {
+    "auto_renew": "自动续约（不触发到期停用提醒）",
+    "expire_stop": "到期停用（触发 T-15 / T-3 提醒）"
+  },
+  "card_status_enum": {
+    "active": "已激活",
+    "inactive": "待激活（纳入激活宽限期预警）",
+    "suspended": "已停机"
+  },
+  "pii_masked_fields": [
+    "iccid",
+    "msisdn",
+    "customer_name",
+    "manager_phone",
+    "customer_contact"
   ]
 }

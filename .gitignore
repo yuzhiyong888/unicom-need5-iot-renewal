@@ -17,6 +17,7 @@ env/
 # Raw / Real Business Data (数据安全红线：严禁上传真实或未脱敏业务数据)
 data/raw/
 data/private/
+data/runtime/
 *.xlsx
 *.xls
 *.csv

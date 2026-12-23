@@ -3,18 +3,600 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>物联网存量客户续约风险 AI 画像与智能预警系统</title>
-  <style>
-    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif; background: #0b101b; color: #f1f5f9; display: flex; align-items: center; justify-content: center; min-height: 100vh; }
-    .box { max-width: 560px; padding: 28px; border-radius: 16px; background: #121a2b; border: 1px solid rgba(148,163,184,.2); }
-    h1 { margin: 0 0 10px; font-size: 20px; color: #7cf25b; }
-    p { margin: 0; color: #94a3b8; font-size: 14px; line-height: 1.6; }
-  </style>
+  <title>中国联通 · 通通助手｜物联网 SIM 卡风控与续约平台</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.1/dist/echarts.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <link rel="stylesheet" href="/assets/app.css" />
 </head>
-<body>
-  <div class="box">
-    <h1>需求 5 · 物联网存量客户续约风险 AI 画像与智能预警</h1>
-    <p>项目脚手架已就绪（5 号桌 · 需求人：白云龙）。12.23 上午拿到脱敏样例数据后，直接在此构建风险驾驶舱、客户画像抽屉与 AI 挽留策略工作台。</p>
+<body class="text-[#1D1D1F] min-h-screen overflow-x-hidden">
+  <div class="apple-backdrop" aria-hidden="true"></div>
+
+  <!-- Toast Stack -->
+  <div id="toastContainer" class="fixed bottom-6 right-6 z-[90] flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- Scan Progress Modal -->
+  <div id="scanOverlay" class="hidden fixed inset-0 z-[80] bg-black/25 backdrop-blur-md flex items-center justify-center p-6">
+    <div class="intel-halo max-w-md w-full">
+      <div class="intel-halo-inner p-7 space-y-5">
+        <div class="flex items-center justify-between">
+          <div>
+            <div class="text-[11px] font-semibold uppercase tracking-widest text-[#007AFF]">HIGH-THROUGHPUT SCAN</div>
+            <h3 class="text-lg font-bold text-[#1D1D1F] mt-0.5">十万级 SIM 卡向量化扫描</h3>
+          </div>
+          <span id="scanTargetBadge" class="px-3 py-1 rounded-full text-xs font-mono font-semibold bg-red-50 text-[#D70015]">100,000 卡</span>
+        </div>
+        <div class="space-y-2 text-xs font-mono text-[#6E6E73]">
+          <div id="scanStep1" class="flex justify-between"><span>01 脱敏加载与 PII 匿名校验</span><span class="scan-status">执行中</span></div>
+          <div id="scanStep2" class="flex justify-between"><span>02 后付费 25日 95% 与单卡离群</span><span class="scan-status">等待</span></div>
+          <div id="scanStep3" class="flex justify-between"><span>03 预付费自动续约豁免与分轨</span><span class="scan-status">等待</span></div>
+          <div id="scanStep4" class="flex justify-between"><span>04 激活宽限期自然月独立核算</span><span class="scan-status">等待</span></div>
+        </div>
+        <div class="h-2 rounded-full bg-black/[0.07] overflow-hidden">
+          <div id="scanProgressBar" class="h-full rounded-full bg-gradient-to-r from-[#007AFF] via-[#AF52DE] to-[#FF3B30] transition-all duration-300" style="width:15%"></div>
+        </div>
+        <div class="flex justify-between text-xs font-mono text-[#6E6E73]">
+          <span id="scanCounter">已扫描 0 张</span>
+          <span id="scanElapsed" class="text-[#1D1D1F] font-semibold">0.00 s</span>
+        </div>
+      </div>
+    </div>
   </div>
+
+  <!-- Apple Spotlight Modal for Tongtong Assistant (Ctrl+K / Floating Orb) -->
+  <div id="spotlightMask" class="hidden fixed inset-0 z-[75] bg-black/25 backdrop-blur-md flex items-start justify-center pt-20 px-4">
+    <div class="intel-halo max-w-2xl w-full" onclick="event.stopPropagation()">
+      <div class="intel-halo-inner p-5 space-y-4">
+        <div class="flex items-center gap-3">
+          <img src="/assets/tongtong-mascot.svg" alt="通通助手" class="w-11 h-11 rounded-full border border-black/[0.08] shadow-xs shrink-0" />
+          <form id="aiQueryForm" class="flex-1 flex items-center gap-2">
+            <input id="aiQueryInput" type="text" placeholder="问问通通助手：本月25号最容易超套的前5个账户？或 下月宽限期到期大户？"
+              class="flex-1 bg-transparent text-sm sm:text-base text-[#1D1D1F] placeholder-[#86868B] focus:outline-none" />
+            <button type="submit" class="btn-blue px-4 py-1.5 rounded-full text-xs font-semibold shrink-0">查数</button>
+          </form>
+          <button id="closeSpotlightBtn" class="p-1.5 rounded-full hover:bg-black/[0.06] text-[#86868B]">
+            <i data-lucide="x" class="w-4 h-4"></i>
+          </button>
+        </div>
+        <div class="flex flex-wrap items-center gap-1.5 text-[11.5px] pt-1 border-t border-black/[0.06]">
+          <span class="text-[#86868B]">快捷提问：</span>
+          <button class="ai-chip px-3 py-1 rounded-full bg-[#f5f5f7] hover:bg-blue-50 hover:text-[#007AFF] text-[#424245] transition" data-q="本月25号共享池超过95%最容易超套的前5个账户">25日超套 Top5</button>
+          <button class="ai-chip px-3 py-1 rounded-full bg-[#f5f5f7] hover:bg-blue-50 hover:text-[#007AFF] text-[#424245] transition" data-q="T-3临近到期停用需要立刻外呼的预付费客户">T-3 临期急办</button>
+          <button class="ai-chip px-3 py-1 rounded-full bg-[#f5f5f7] hover:bg-blue-50 hover:text-[#007AFF] text-[#424245] transition" data-q="下个月激活宽限期到期卡数最多的客户">下月宽限期大户</button>
+        </div>
+        <div id="aiQueryResult" class="hidden space-y-2.5 max-h-[52vh] overflow-y-auto pt-1"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Standalone H5 Mobile QR Modal (Decoupled from PC Layout — Open Only When Scanning/Demoing) -->
+  <div id="qrFullscreenModal" class="hidden fixed inset-0 z-[85] bg-black/40 backdrop-blur-lg flex items-center justify-center p-5" onclick="App.closeQrFullscreen()">
+    <div class="apple-card max-w-md w-full p-7 text-center space-y-5" onclick="event.stopPropagation()">
+      <div class="flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2.5 text-left">
+          <div class="brand-mark !w-8 !h-8 shrink-0"><div class="brand-knot !w-3.5 !h-3.5"></div></div>
+          <div>
+            <div class="text-sm font-bold text-[#1D1D1F] leading-tight">独立 H5 移动端 · 扫码直达</div>
+            <div class="text-[11px] text-[#86868B]">与 PC 后台物理分离，独立部署于 /m</div>
+          </div>
+        </div>
+        <button onclick="App.closeQrFullscreen()" class="p-1.5 rounded-full bg-black/[0.05] hover:bg-black/[0.1] text-[#6E6E73]"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+
+      <div class="flex justify-center">
+        <span id="qrModeBadge" class="px-3 py-1 rounded-full text-[11px] font-semibold bg-black/[0.05] text-[#6E6E73]">正在检测网络...</span>
+      </div>
+
+      <div class="inline-flex p-4 rounded-3xl bg-white border border-black/[0.08] shadow-lg relative">
+        <img id="qrFullscreenImg" src="" alt="独立H5扫码二维码" class="w-56 h-56 block" />
+        <div class="w-9 h-9 rounded-xl bg-[#E60012] border-[3px] border-white shadow-md flex items-center justify-center absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2">
+          <div class="w-3 h-3 border-2 border-white rounded-[2px] rotate-45"></div>
+        </div>
+      </div>
+
+      <div id="qrFullscreenUrl" class="text-xs font-mono font-semibold text-[#007AFF] break-all bg-[#f5f5f7] px-3 py-2 rounded-xl">--</div>
+
+      <div class="flex flex-wrap items-center justify-center gap-2">
+        <button id="toggleTunnelBtn" onclick="App.togglePublicTunnel()" class="btn-blue px-4 py-2 rounded-full text-xs font-semibold flex items-center gap-1.5">
+          <i data-lucide="radio" class="w-3.5 h-3.5"></i><span>开启 5G 公网扫码</span>
+        </button>
+        <button onclick="App.copyQrUrl()" class="btn-ghost px-3.5 py-2 rounded-full text-xs font-medium">复制链接</button>
+        <a href="/m" target="_blank" class="btn-ghost px-3.5 py-2 rounded-full text-xs font-medium text-[#007AFF]">独立窗口打开 H5 ↗</a>
+      </div>
+
+      <p id="tunnelHintText" class="text-[11px] text-[#86868B] leading-relaxed">路演或给客户演示时点「开启 5G 公网扫码」，任意手机无需连同一 Wi-Fi 直接扫；演示完一键关闭即可。</p>
+
+      <details class="pt-3 border-t border-black/[0.06] text-xs text-left">
+        <summary class="cursor-pointer text-[#6E6E73] hover:text-[#1D1D1F] select-none font-medium">自定义固定公网域名（可选）</summary>
+        <form id="publicUrlForm" class="mt-2.5 flex items-center gap-2">
+          <input id="publicUrlInput" type="text" placeholder="如 https://demo.example.com（留空恢复局域网）" class="apple-input flex-1 min-w-0 font-mono !py-1.5" />
+          <button type="submit" class="btn-ghost px-3 py-1.5 rounded-full font-semibold shrink-0">保存</button>
+        </form>
+      </details>
+    </div>
+  </div>
+
+  <!-- Global Draggable Floating Tongtong Assistant Mascot (Always Visible Across All Views) -->
+  <div id="tongtongFab" class="tongtong-fab" style="right: 28px; bottom: 32px;" title="按住可全屏任意拖动，轻点呼出通通助手 (⌘K)" role="button" tabindex="0" aria-label="通通助手">
+    <div class="tongtong-orb-ring">
+      <div class="tongtong-orb-inner">
+        <img src="/assets/tongtong-mascot.svg" alt="通通助手" class="w-full h-full object-cover pointer-events-none" draggable="false" />
+      </div>
+      <span class="tongtong-online-dot"></span>
+    </div>
+    <span class="tongtong-label-pill">通通助手</span>
+  </div>
+
+  <!-- Minimalist Sticky Top Navigation (Only 3 Clean Zones) -->
+  <header class="apple-nav sticky top-0 z-40 h-16">
+    <div class="max-w-[1280px] mx-auto h-full px-5 flex items-center justify-between gap-4">
+      <!-- Left: Brand -->
+      <div class="flex items-center gap-2.5 cursor-pointer" onclick="App.switchNav('overview')">
+        <div class="brand-mark"><div class="brand-knot"></div></div>
+        <span class="text-[15px] font-bold tracking-tight text-[#1D1D1F]">中国联通 · 物联网风控</span>
+      </div>
+
+      <!-- Center: Clean 3-Tab Segmented Control (Pure PC Admin Portal) -->
+      <nav class="seg-track" aria-label="主导航">
+        <button class="seg-tab active" data-nav="overview">总览</button>
+        <button class="seg-tab" data-nav="workspace">风险处置</button>
+        <button class="seg-tab" data-nav="settings">数据与配置</button>
+      </nav>
+
+      <!-- Right: Minimalist Actions -->
+      <div class="flex items-center gap-2 shrink-0">
+        <button id="openQrModalBtn" onclick="App.openQrFullscreen()" class="btn-ghost px-3 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap" title="弹出独立 H5 移动端二维码供手机扫码">
+          <i data-lucide="qr-code" class="w-3.5 h-3.5 text-[#007AFF]"></i>
+          <span>扫码看 H5</span>
+          <span id="hdrTunnelDot" class="hidden w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+        </button>
+        <div class="hidden md:inline-flex items-center relative bg-black/[0.045] hover:bg-black/[0.07] rounded-full px-3 py-1.5 transition">
+          <select id="managerSelect" style="-webkit-appearance:none;appearance:none;" class="bg-transparent pr-4 text-xs font-medium text-[#1D1D1F] focus:outline-none cursor-pointer whitespace-nowrap">
+            <option value="">全局视角</option>
+          </select>
+          <i data-lucide="chevron-down" class="w-3.5 h-3.5 text-[#6E6E73] pointer-events-none absolute right-2.5"></i>
+        </div>
+        <button id="quickSimulateBtn" class="btn-dark px-4 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap">
+          <i data-lucide="zap" class="w-3.5 h-3.5 text-amber-400"></i>
+          <span>10万卡压测</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Centered Airy Main Canvas -->
+  <main class="relative z-10 max-w-[1280px] mx-auto px-5 py-8 space-y-8">
+
+    <!-- ==================== TAB 1: MINIMALIST OVERVIEW ==================== -->
+    <section id="view-overview" class="view-section space-y-8">
+      <!-- Hero Keynote Section -->
+      <div class="flex flex-col lg:flex-row lg:items-end justify-between gap-6 pt-2">
+        <div class="space-y-2.5">
+          <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/85 border border-black/[0.06] shadow-xs text-xs text-[#6E6E73]">
+            <span class="w-2 h-2 rounded-full bg-[#FF3B30] animate-pulse"></span>
+            <span>距 26 日 00:00 出账</span>
+            <b id="hdrCountdown" class="font-mono text-[#D70015] tabular-nums">--:--:--</b>
+            <span class="text-black/15">|</span>
+            <span id="hdrLlmStatus" class="text-emerald-700 font-medium">通通助手在线</span>
+            <span class="text-black/15">|</span>
+            <span>PII 全脱敏</span>
+          </div>
+          <h1 class="text-3xl sm:text-[38px] font-bold tracking-tight text-[#1D1D1F] leading-[1.15]">
+            物联网存量续约与 SIM 卡风控总览
+          </h1>
+          <p class="text-sm text-[#6E6E73]">
+            百十万卡秒级聚合 · 后付费 25 日防超套 · 预付费到期停用 · 激活宽限期独立预控
+          </p>
+        </div>
+
+        <!-- 3 Hero Keynote Numbers (Ultra Clean, High Contrast) -->
+        <div class="flex flex-wrap items-end gap-7 sm:gap-10">
+          <div>
+            <div class="text-xs text-[#6E6E73] font-medium">纳管 SIM 卡 · <span id="kpiScanMs" class="text-emerald-600 font-mono font-semibold">-- ms</span></div>
+            <div id="kpiTotalCards" class="text-3xl sm:text-4xl font-bold font-mono tracking-tight text-[#1D1D1F] tabular-nums mt-1">--</div>
+          </div>
+          <div class="h-10 w-px bg-black/10 hidden sm:block"></div>
+          <div>
+            <div class="text-xs text-[#6E6E73] font-medium">三线总风险敞口</div>
+            <div id="kpiTotalExposure" class="text-3xl sm:text-4xl font-bold font-mono tracking-tight text-[#1D1D1F] tabular-nums mt-1">¥--</div>
+          </div>
+          <div class="h-10 w-px bg-black/10 hidden sm:block"></div>
+          <div>
+            <div class="text-xs text-emerald-700 font-semibold flex items-center gap-2">
+              <span>预计护航挽回</span>
+              <span id="roiSliderVal" class="font-mono">45%</span>
+            </div>
+            <div id="roiSaved" class="text-3xl sm:text-4xl font-bold font-mono tracking-tight text-emerald-600 tabular-nums mt-1">¥--</div>
+            <input id="roiRecoverySlider" type="range" min="20" max="80" step="5" value="45" class="apple-slider mt-1.5 w-32" />
+          </div>
+        </div>
+      </div>
+
+      <!-- 3 Clean Entry Cards (Zero Clutter) -->
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-5">
+        <div class="apple-card apple-card-hover p-6 cursor-pointer flex flex-col justify-between gap-4" onclick="App.openWorkspaceTab('postpaid')">
+          <div class="flex items-center justify-between">
+            <span class="inline-flex items-center gap-2 text-sm font-semibold text-[#1D1D1F]">
+              <span class="w-2.5 h-2.5 rounded-full bg-[#FF3B30]"></span>后付费灵活共享
+            </span>
+            <span class="text-xs font-mono text-[#D70015] bg-red-50 px-2.5 py-0.5 rounded-full font-semibold">≥ <span id="kpiThresholdLabel">95%</span></span>
+          </div>
+          <div class="flex items-baseline gap-2">
+            <span id="kpiPostpaidAccounts" class="text-4xl font-bold font-mono tracking-tight text-[#1D1D1F] tabular-nums">--</span>
+            <span class="text-sm text-[#6E6E73]">个高危账户</span>
+          </div>
+          <div class="flex items-center justify-between text-xs text-[#6E6E73] pt-3 border-t border-black/[0.06]">
+            <span>25 日预计避免超套 <b id="kpiOverageCost" class="text-[#D70015] font-mono">¥--</b></span>
+            <span class="text-[#007AFF] font-semibold">进入处置 ›</span>
+          </div>
+        </div>
+
+        <div class="apple-card apple-card-hover p-6 cursor-pointer flex flex-col justify-between gap-4" onclick="App.openWorkspaceTab('prepaid')">
+          <div class="flex items-center justify-between">
+            <span class="inline-flex items-center gap-2 text-sm font-semibold text-[#1D1D1F]">
+              <span class="w-2.5 h-2.5 rounded-full bg-[#FF9500]"></span>预付费到期停用
+            </span>
+            <span class="text-xs font-mono text-amber-800 bg-amber-50 px-2.5 py-0.5 rounded-full font-semibold">T-15 / T-3</span>
+          </div>
+          <div class="flex items-baseline gap-2">
+            <span id="kpiPrepaidCards" class="text-4xl font-bold font-mono tracking-tight text-[#1D1D1F] tabular-nums">--</span>
+            <span class="text-sm text-[#6E6E73]">张 / <b id="kpiPrepaidAccounts" class="font-mono text-[#1D1D1F]">--</b> 户</span>
+          </div>
+          <div class="flex items-center justify-between text-xs text-[#6E6E73] pt-3 border-t border-black/[0.06]">
+            <span class="text-emerald-700 font-medium">已自动豁免 <b id="kpiAutoRenewSkipped" class="font-mono">--</b> 张自动续约</span>
+            <span class="text-[#007AFF] font-semibold">进入处置 ›</span>
+          </div>
+        </div>
+
+        <div class="apple-card apple-card-hover p-6 cursor-pointer flex flex-col justify-between gap-4" onclick="App.openWorkspaceTab('grace')">
+          <div class="flex items-center justify-between">
+            <span class="inline-flex items-center gap-2 text-sm font-semibold text-[#1D1D1F]">
+              <span class="w-2.5 h-2.5 rounded-full bg-[#007AFF]"></span>SIM 卡激活宽限期
+            </span>
+            <span id="graceMonthChip" class="text-xs font-mono text-[#007AFF] bg-blue-50 px-2.5 py-0.5 rounded-full font-semibold">提前一自然月</span>
+          </div>
+          <div class="flex items-baseline gap-2">
+            <span id="kpiGraceCards" class="text-4xl font-bold font-mono tracking-tight text-[#1D1D1F] tabular-nums">--</span>
+            <span class="text-sm text-[#6E6E73]">张 / <b id="kpiGraceAccounts" class="font-mono text-[#1D1D1F]">--</b> 户</span>
+          </div>
+          <div class="flex items-center justify-between text-xs text-[#6E6E73] pt-3 border-t border-black/[0.06]">
+            <span>与预付费严格独立 · 已消警 <b id="kpiResolvedCount" class="text-emerald-600 font-mono">0</b> 单</span>
+            <span class="text-[#007AFF] font-semibold">进入处置 ›</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Single Spacious Hero Visualization Canvas (Zero-Overlap Ranking + Dual Wave + Donut) -->
+      <div class="apple-card p-6 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 id="heroChartTitle" class="text-base font-bold text-[#1D1D1F]">高危客户 Top 10 风险排行榜</h2>
+            <p id="heroChartSub" class="text-xs text-[#6E6E73] mt-0.5">一行一个脱敏高危账户，点击任意条形直接打开通通助手一户一策</p>
+          </div>
+          <div class="seg-track">
+            <button class="seg-tab active !py-1.5 !px-3.5 !text-xs" data-chart-mode="ranking">高危 Top 排行</button>
+            <button class="seg-tab !py-1.5 !px-3.5 !text-xs" data-chart-mode="timeline">双轨到期波峰</button>
+            <button class="seg-tab !py-1.5 !px-3.5 !text-xs" data-chart-mode="donut">三线敞口结构</button>
+          </div>
+        </div>
+        <!-- Clean line filter pills shown in ranking mode -->
+        <div id="rankingFilterBar" class="flex flex-wrap items-center justify-between gap-2 pt-1">
+          <div class="flex flex-wrap items-center gap-1.5">
+            <button class="sub-seg active !py-1 !px-3 !text-xs" data-rank-line="all">全部 Top 10（按敞口）</button>
+            <button class="sub-seg !py-1 !px-3 !text-xs" data-rank-line="postpaid_overage">后付费超套水位</button>
+            <button class="sub-seg !py-1 !px-3 !text-xs" data-rank-line="prepaid_expire">预付费到期停用</button>
+            <button class="sub-seg !py-1 !px-3 !text-xs" data-rank-line="grace_expire">激活宽限期到期</button>
+          </div>
+          <div class="flex items-center gap-3 text-[11px] text-[#6E6E73]">
+            <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-[#FF3B30]"></span>后付费</span>
+            <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-[#FF9500]"></span>预付费</span>
+            <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-[#007AFF]"></span>宽限期</span>
+          </div>
+        </div>
+        <div id="chartHeroStage" class="w-full h-[380px]"></div>
+      </div>
+
+      <!-- Clean Top 5 Priority List -->
+      <div class="apple-card p-6 space-y-4">
+        <div class="flex items-center justify-between gap-3">
+          <div>
+            <h2 class="text-base font-bold text-[#1D1D1F]">本周最高优先必访客户</h2>
+            <p class="text-xs text-[#6E6E73] mt-0.5">按「风险指数 × 商业价值」自动排序，支持手机 H5 实时联动消警</p>
+          </div>
+          <div class="flex items-center gap-2">
+            <button onclick="App.exportCsv('all')" class="btn-ghost px-3.5 py-1.5 rounded-full text-xs font-medium">导出清单</button>
+            <button onclick="App.switchNav('workspace')" class="btn-blue px-3.5 py-1.5 rounded-full text-xs font-semibold">查看全部预警</button>
+          </div>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr class="border-b border-black/[0.06] text-[#86868B] font-medium">
+                <th class="py-3 px-2">专线 / 阶段</th>
+                <th class="py-3 px-2">脱敏客户 / 账户</th>
+                <th class="py-3 px-2">归属经理</th>
+                <th class="py-3 px-2 text-right">核心指标</th>
+                <th class="py-3 px-2 text-right">风险敞口</th>
+                <th class="py-3 px-2 text-right">处置</th>
+              </tr>
+            </thead>
+            <tbody id="overviewTopTableBody" class="divide-y divide-black/[0.045]"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 2: UNIFIED RISK WORKSPACE ==================== -->
+    <section id="view-workspace" class="view-section hidden space-y-5">
+      <div class="flex flex-wrap items-center justify-between gap-4">
+        <div class="inline-flex flex-wrap items-center gap-1.5 bg-white/80 p-1.5 rounded-full border border-black/[0.06] shadow-xs">
+          <button class="sub-seg active" data-ws="postpaid">后付费共享池</button>
+          <button class="sub-seg" data-ws="prepaid">预付费到期停用</button>
+          <button class="sub-seg" data-ws="grace">激活宽限期</button>
+          <button class="sub-seg" data-ws="customers">客户 360° 画像</button>
+          <button class="sub-seg" data-ws="notifications">提醒流水 <span id="wsNotifCount" class="font-mono opacity-80">0</span></button>
+        </div>
+
+        <div class="flex items-center gap-2">
+          <input id="wsSearchInput" type="text" placeholder="搜索客户 / 账户 / 行业..." class="apple-input w-52 !rounded-full" />
+          <select id="wsStatusSelect" class="apple-input !rounded-full">
+            <option value="all">全部状态</option>
+            <option value="pending">待提醒</option>
+            <option value="notified">已提醒</option>
+            <option value="resolved">已消警</option>
+          </select>
+          <button id="wsBatchBtn" onclick="App.batchNotifyActive()" class="btn-blue px-4 py-2 rounded-full text-xs font-semibold">批量下发提醒</button>
+        </div>
+      </div>
+
+      <!-- Contextual Control Strip (Postpaid live slider / Prepaid auto-renew shield / Grace banner) -->
+      <div id="wsContextStrip" class="apple-card p-4 flex flex-wrap items-center justify-between gap-4"></div>
+
+      <!-- Main Table Card -->
+      <div class="apple-card overflow-hidden">
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse text-xs">
+            <thead id="wsTableHead"></thead>
+            <tbody id="wsTableBody" class="divide-y divide-black/[0.045]"></tbody>
+          </table>
+        </div>
+        <div id="wsPager" class="px-5 py-3.5 border-t border-black/[0.05] flex items-center justify-between text-xs text-[#6E6E73]"></div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 3: DATA, DUAL-TABLE, RULES & REAL WEBHOOK ==================== -->
+    <section id="view-settings" class="view-section hidden space-y-6">
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <!-- Card 1: Dual-Table Import (Unicom 26-Col SIM CSV + CRM Contacts Merge) -->
+        <div class="apple-card p-6 space-y-5">
+          <div>
+            <div class="text-[11px] font-semibold text-[#007AFF] uppercase tracking-wider">DUAL-TABLE INGESTION</div>
+            <h3 class="text-lg font-bold text-[#1D1D1F] mt-0.5">联通原版卡表 + 客户经理双表融合导入</h3>
+            <p class="text-xs text-[#6E6E73] mt-1">步骤 1 拖入联通物联网平台 26 列导出表（自动修复科学计数法、解析共享池、脱敏）；步骤 2 可选补传客户经理归属表精准派单到 H5。</p>
+          </div>
+
+          <!-- Step 1: SIM Table -->
+          <div class="space-y-3">
+            <label id="dropZone" class="block border-2 border-dashed border-black/12 hover:border-[#007AFF] rounded-2xl p-5 text-center cursor-pointer bg-[#f5f5f7]/70 hover:bg-blue-50/40 transition">
+              <input id="fileUploadInput" type="file" accept=".csv,.xlsx,.xls" class="hidden" />
+              <div class="text-xs font-semibold text-[#1D1D1F]">① 上传联通 SIM 卡明细表（.csv / .xlsx）</div>
+              <div class="text-[11px] text-[#86868B] mt-1">原生识别 Jasper 26 列导出格式，先预览映射再入库</div>
+            </label>
+            <div id="mappingPreviewArea" class="hidden space-y-3 bg-[#f5f5f7] rounded-2xl p-4">
+              <div class="flex items-center justify-between gap-2">
+                <span id="uploadFileName" class="text-xs font-mono font-semibold text-[#007AFF] truncate"></span>
+                <button id="confirmUploadBtn" class="btn-blue px-4 py-1.5 rounded-full text-xs font-semibold shrink-0">确认脱敏导入</button>
+              </div>
+              <div id="mappingFieldsGrid" class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs"></div>
+              <div id="uploadQualityReport" class="hidden rounded-xl bg-emerald-50 border border-emerald-200 p-3 text-xs text-emerald-900"></div>
+            </div>
+          </div>
+
+          <!-- Step 2: Contacts Table Merge -->
+          <div class="pt-4 border-t border-black/[0.06] space-y-2.5">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-bold text-[#1D1D1F]">② 关联客户经理与联系方式表（双表补齐）</span>
+              <a href="/api/ingest/contacts-template" class="text-xs text-[#007AFF] font-medium hover:underline">下载示例归属表 CSV</a>
+            </div>
+            <div class="flex items-center gap-2">
+              <label class="flex-1 btn-ghost px-4 py-2 rounded-full text-xs font-medium text-center cursor-pointer">
+                <input id="contactsFileInput" type="file" accept=".csv,.xlsx,.xls" class="hidden" />
+                选择客户经理归属表 (.csv / .xlsx) 并立即关联
+              </label>
+            </div>
+            <div id="contactsMergeReport" class="hidden rounded-xl bg-blue-50 border border-blue-200 p-3 text-xs text-[#0066D6]"></div>
+          </div>
+        </div>
+
+        <!-- Card 2: Benchmark & Scheduled Collector -->
+        <div class="apple-card p-6 space-y-5">
+          <div>
+            <div class="text-[11px] font-semibold text-[#D70015] uppercase tracking-wider">BENCHMARK & SCHEDULER</div>
+            <h3 class="text-lg font-bold text-[#1D1D1F] mt-0.5">百十万卡性能压测 & 25 日定时调度</h3>
+            <p class="text-xs text-[#6E6E73] mt-1">支持十万至二十万级仿真数据秒级压测；遇联通系统登录鉴权拦截时自动挂起切人工上传接管。</p>
+          </div>
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+            <button onclick="App.runSimulate(10000)" class="btn-ghost py-3 rounded-2xl text-center"><div class="font-mono font-bold text-sm">10,000</div><div class="text-[10.5px] text-[#86868B]">快速</div></button>
+            <button onclick="App.runSimulate(50000)" class="btn-ghost py-3 rounded-2xl text-center"><div class="font-mono font-bold text-sm text-[#007AFF]">50,000</div><div class="text-[10.5px] text-[#86868B]">标准</div></button>
+            <button onclick="App.runSimulate(100000)" class="btn-ghost py-3 rounded-2xl text-center !border-red-200 !bg-red-50/50"><div class="font-mono font-bold text-sm text-[#D70015]">100,000</div><div class="text-[10.5px] text-red-700/70">十万压测</div></button>
+            <button onclick="App.runSimulate(200000)" class="btn-ghost py-3 rounded-2xl text-center !border-amber-200 !bg-amber-50/50"><div class="font-mono font-bold text-sm text-amber-700">200,000</div><div class="text-[10.5px] text-amber-700/70">二十万</div></button>
+          </div>
+          <div id="lastBenchmarkBox" class="rounded-2xl bg-[#f5f5f7] p-3.5 text-xs font-mono text-[#6E6E73]">最近扫描：等待触发或已自动就绪</div>
+          <div class="flex flex-wrap gap-2.5">
+            <button onclick="App.triggerAutoDemo('normal_25th')" class="flex-1 py-2.5 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition">模拟 25 日定时采集成功</button>
+            <button onclick="App.triggerAutoDemo('captcha_blocked')" class="flex-1 py-2.5 rounded-full bg-red-50 hover:bg-red-100 text-[#D70015] border border-red-200 text-xs font-semibold transition">模拟鉴权拦截 → 人工接管</button>
+          </div>
+          <div id="ingestJobsList" class="space-y-2 max-h-40 overflow-y-auto"></div>
+        </div>
+
+        <!-- Card 3: Rules Hot-Config -->
+        <div class="apple-card p-6 space-y-4">
+          <div>
+            <div class="text-[11px] font-semibold text-amber-700 uppercase tracking-wider">DETERMINISTIC RULES</div>
+            <h3 class="text-lg font-bold text-[#1D1D1F] mt-0.5">三线风控规则热配置</h3>
+          </div>
+          <form id="rulesForm" class="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs">
+            <div><label class="block text-[#6E6E73] mb-1">出账日 (号)</label><input name="billing_day" type="number" class="apple-input w-full font-mono" value="26" /></div>
+            <div><label class="block text-[#6E6E73] mb-1">集中跑批日</label><input name="run_day" type="number" class="apple-input w-full font-mono" value="25" /></div>
+            <div><label class="block text-[#6E6E73] mb-1">共享池阈值 (%)</label><input name="postpaid_threshold_pct" type="number" step="0.5" class="apple-input w-full font-mono" value="95" /></div>
+            <div><label class="block text-[#6E6E73] mb-1">单卡异常倍数</label><input name="single_card_anomaly_mult" type="number" step="0.5" class="apple-input w-full font-mono" value="3.0" /></div>
+            <div><label class="block text-[#6E6E73] mb-1">单卡占比 (%)</label><input name="single_card_anomaly_share_pct" type="number" class="apple-input w-full font-mono" value="15" /></div>
+            <div><label class="block text-[#6E6E73] mb-1">超套单价 (元/G)</label><input name="overage_price_per_gb" type="number" class="apple-input w-full font-mono" value="30" /></div>
+            <div><label class="block text-[#6E6E73] mb-1">预付费首次(天)</label><input name="prepaid_first_days" type="number" class="apple-input w-full font-mono" value="15" /></div>
+            <div><label class="block text-[#6E6E73] mb-1">预付费二次(天)</label><input name="prepaid_second_days" type="number" class="apple-input w-full font-mono" value="3" /></div>
+            <div><label class="block text-[#6E6E73] mb-1">默认宽限期(天)</label><input name="grace_default_days" type="number" class="apple-input w-full font-mono" value="360" /></div>
+            <div><label class="block text-[#6E6E73] mb-1">提前自然月</label><input name="grace_advance_months" type="number" class="apple-input w-full font-mono" value="1" /></div>
+            <div><label class="block text-[#6E6E73] mb-1">挽回率假设(%)</label><input name="recovery_rate_pct" type="number" class="apple-input w-full font-mono" value="45" /></div>
+            <div class="flex items-end pb-2">
+              <label class="inline-flex items-center gap-2 cursor-pointer font-medium">
+                <input name="prepaid_skip_auto_renew" type="checkbox" checked class="w-4 h-4 accent-[#34C759]" />跳过自动续约
+              </label>
+            </div>
+            <div class="col-span-2 sm:col-span-3 pt-1 flex justify-end">
+              <button type="submit" class="btn-dark px-5 py-2 rounded-full text-xs font-semibold">保存并秒级重算</button>
+            </div>
+          </form>
+        </div>
+
+        <!-- Card 4: Real Webhook Push + Compliance Audit -->
+        <div class="apple-card p-6 space-y-5">
+          <div>
+            <div class="text-[11px] font-semibold text-emerald-700 uppercase tracking-wider">REAL WEBHOOK & AUDIT</div>
+            <h3 class="text-lg font-bold text-[#1D1D1F] mt-0.5">企微 / 飞书 / 钉钉真实群推送 & 合规审计</h3>
+            <p class="text-xs text-[#6E6E73] mt-1">填入任意群机器人 Webhook 后，下发提醒即向手机群推送脱敏告警与 H5 处置链接。</p>
+          </div>
+          <form id="webhookForm" class="space-y-3 text-xs">
+            <div class="flex items-center justify-between">
+              <label class="inline-flex items-center gap-2 cursor-pointer font-semibold text-[#1D1D1F]">
+                <input id="whEnabled" type="checkbox" class="w-4 h-4 accent-[#007AFF]" />启用真实 Webhook 同步推送
+              </label>
+              <span id="whStatusText" class="text-[11px] font-mono text-[#86868B]">未配置</span>
+            </div>
+            <input id="whUrl" type="url" placeholder="https://open.feishu.cn/open-apis/bot/v2/hook/... 或企微/钉钉 Webhook" class="apple-input w-full font-mono" />
+            <div class="grid grid-cols-2 gap-2.5">
+              <select id="whProvider" class="apple-input">
+                <option value="auto">自动识别 (飞书/企微/钉钉)</option>
+                <option value="feishu">飞书机器人</option>
+                <option value="wecom">企业微信机器人</option>
+                <option value="dingtalk">钉钉机器人</option>
+              </select>
+              <input id="whH5Base" type="text" value="http://127.0.0.1:8000" placeholder="H5 访问基地址" class="apple-input font-mono" />
+            </div>
+            <div class="flex items-center gap-2">
+              <button type="submit" class="btn-blue px-4 py-1.5 rounded-full font-semibold">保存配置</button>
+              <button type="button" id="whTestBtn" class="btn-ghost px-4 py-1.5 rounded-full font-medium">发送测试推送</button>
+            </div>
+          </form>
+
+          <div class="pt-3 border-t border-black/[0.06] space-y-2">
+            <div class="flex items-center justify-between text-xs">
+              <span class="font-bold text-[#1D1D1F]">PII 脱敏与操作审计日志</span>
+              <button onclick="App.loadAuditLogs()" class="text-[#007AFF] font-medium">刷新</button>
+            </div>
+            <div id="auditLogsList" class="space-y-1.5 max-h-36 overflow-y-auto font-mono text-[11px]"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ==================== RIGHT APPLE SHEET DETAIL DRAWER ==================== -->
+  <div id="drawerBackdrop" class="hidden fixed inset-0 z-50 bg-black/20 backdrop-blur-xs"></div>
+  <aside id="detailDrawer" class="fixed top-0 right-0 z-[60] h-full w-full max-w-2xl bg-white/95 backdrop-blur-2xl border-l border-black/[0.08] shadow-2xl transform translate-x-full transition-transform duration-300 flex flex-col">
+    <div class="px-6 py-5 border-b border-black/[0.06] flex items-start justify-between gap-3">
+      <div class="min-w-0">
+        <div class="flex flex-wrap items-center gap-2">
+          <span id="drwRiskBadge"></span>
+          <span id="drwStageBadge" class="px-2.5 py-0.5 rounded-full text-[11px] font-mono bg-black/[0.05] text-[#424245]"></span>
+          <span id="drwStatusBadge"></span>
+        </div>
+        <h2 id="drwCustomerName" class="text-xl font-bold text-[#1D1D1F] mt-2 truncate">--</h2>
+        <div class="text-xs text-[#6E6E73] mt-0.5 flex flex-wrap gap-x-3 font-mono">
+          <span id="drwAccountId">--</span>
+          <span id="drwIndustry">--</span>
+          <span id="drwManager">--</span>
+        </div>
+      </div>
+      <button id="closeDrawerBtn" class="p-2 rounded-full bg-black/[0.05] hover:bg-black/[0.1] text-[#6E6E73] transition">
+        <i data-lucide="x" class="w-4 h-4"></i>
+      </button>
+    </div>
+
+    <div class="flex-1 overflow-y-auto p-6 space-y-5 bg-[#f5f5f7]/70">
+      <div id="drwReasonTags" class="flex flex-wrap gap-1.5"></div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div class="rounded-2xl bg-white p-4 border border-black/[0.05]">
+          <div id="drwGaugeTitle" class="text-xs font-semibold text-[#6E6E73] mb-1">实时仪表</div>
+          <div id="chartDrawerGauge" class="w-full h-40"></div>
+        </div>
+        <div class="rounded-2xl bg-white p-4 border border-black/[0.05]">
+          <div class="text-xs font-semibold text-[#6E6E73] mb-1">近 6 个月趋势</div>
+          <div id="chartDrawerTrend" class="w-full h-40"></div>
+        </div>
+      </div>
+
+      <div class="rounded-2xl bg-white border border-black/[0.05] overflow-hidden">
+        <div class="px-4 py-3 border-b border-black/[0.05] flex items-center justify-between text-xs">
+          <span id="drwCardsTitle" class="font-bold text-[#1D1D1F]">重点脱敏 SIM 卡抽样</span>
+          <span class="text-[11px] font-mono text-[#007AFF]">ICCID 已掩码</span>
+        </div>
+        <div class="overflow-x-auto max-h-44">
+          <table class="w-full text-left border-collapse text-[11px] font-mono">
+            <thead>
+              <tr class="bg-[#f5f5f7] text-[#6E6E73]">
+                <th class="py-2 px-3">脱敏卡号</th>
+                <th class="py-2 px-2">套餐</th>
+                <th class="py-2 px-2 text-right">用量</th>
+                <th class="py-2 px-2">到期日</th>
+                <th class="py-2 px-3 text-right">状态</th>
+              </tr>
+            </thead>
+            <tbody id="drwSampleCardsBody" class="divide-y divide-black/[0.04]"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Tongtong Assistant AI Strategy Card -->
+      <div class="intel-halo">
+        <div class="intel-halo-inner p-4 space-y-3">
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2.5">
+              <img src="/assets/tongtong-mascot.svg" alt="通通助手" class="w-9 h-9 rounded-full border border-black/[0.08] shrink-0" />
+              <div>
+                <div class="text-xs font-bold text-[#1D1D1F] flex items-center gap-2">
+                  通通助手 · 一户一策
+                  <span id="drwAiModeBadge" class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-black/[0.05] text-[#6E6E73]">待生成</span>
+                </div>
+                <div class="text-[10.5px] text-emerald-700">仅传脱敏指标 · 零 PII 外发</div>
+              </div>
+            </div>
+            <button id="drwGenAiBtn" class="btn-blue px-3.5 py-1.5 rounded-full text-xs font-semibold">生成/刷新策略</button>
+          </div>
+          <div id="drwAiContent" class="text-xs text-[#6E6E73]">点击上方按钮，由通通助手输出调档测算、客户经理督办单及客户外呼话术。</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="px-6 py-4 border-t border-black/[0.06] bg-white flex flex-wrap items-center justify-between gap-2">
+      <div class="flex items-center gap-2">
+        <select id="drwChannelSelect" class="apple-input !rounded-full text-xs">
+          <option value="sms">短信</option>
+          <option value="voice">语音外呼</option>
+          <option value="wecom">企微/群推送</option>
+        </select>
+        <select id="drwRecipientSelect" class="apple-input !rounded-full text-xs">
+          <option value="both">经理+客户</option>
+          <option value="manager">仅客户经理</option>
+          <option value="customer">仅客户</option>
+        </select>
+        <button id="drwSendNotifBtn" class="btn-blue px-4 py-1.5 rounded-full text-xs font-semibold">下发提醒</button>
+      </div>
+      <button id="drwResolveBtn" class="px-4 py-1.5 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition">标记已处理 · 消警</button>
+    </div>
+  </aside>
+
+  <script src="/assets/charts.js"></script>
+  <script src="/assets/app.js"></script>
 </body>
 </html>

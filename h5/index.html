@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>通通助手 · 移动外勤 H5（中国联通）</title>
+  <link rel="stylesheet" href="/m/assets/mobile.css" />
+</head>
+<body>
+  <div id="mToast" class="m-toast hidden"></div>
+
+  <div class="app-shell">
+    <!-- Top Bar -->
+    <header class="m-header">
+      <div class="hdr-top">
+        <div class="brand-row">
+          <img src="/m/assets/tongtong-mascot.svg" alt="通通助手" class="brand-avatar" />
+          <div style="min-width:0">
+            <div class="brand-title">通通助手</div>
+            <div class="brand-sub">客户经理随身预警工作台</div>
+          </div>
+        </div>
+        <div class="hdr-actions">
+          <button id="mRefreshBtn" class="icon-pill" title="同步最新数据" aria-label="刷新">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
+          </button>
+          <select id="mManagerSelect" class="mgr-select" aria-label="选择片区">
+            <option value="">全部片区</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="kpi-grid">
+        <div class="kpi-pill">
+          <div class="kpi-label">待办预警</div>
+          <div id="mStatPending" class="kpi-num mono text-red">--</div>
+        </div>
+        <div class="kpi-pill">
+          <div class="kpi-label">风险敞口</div>
+          <div id="mStatExposure" class="kpi-num mono">--</div>
+        </div>
+        <div class="kpi-pill">
+          <div class="kpi-label kpi-label-green">已消警</div>
+          <div id="mStatResolved" class="kpi-num mono text-green">--</div>
+        </div>
+      </div>
+    </header>
+
+    <!-- Tab 1: Alerts -->
+    <main id="mTabTasks" class="m-main">
+      <div class="seg-bar">
+        <button class="seg-btn active" data-m-filter="all">全部急办</button>
+        <button class="seg-btn" data-m-filter="postpaid_overage">25日超套</button>
+        <button class="seg-btn" data-m-filter="prepaid_expire">到期停用</button>
+        <button class="seg-btn" data-m-filter="grace_expire">宽限期</button>
+        <button class="seg-btn" data-m-filter="resolved">已消警</button>
+      </div>
+      <div id="mAlertsFeed" class="feed-list">
+        <div class="empty-box">正在秒级加载风控预警...</div>
+      </div>
+    </main>
+
+    <!-- Tab 2: Customer 360 -->
+    <main id="mTabCustomers" class="m-main hidden">
+      <p class="section-tip">按客户聚合三线风险与沉默卡率，一眼识别重点存量客户</p>
+      <div id="mCustomersFeed" class="feed-list"></div>
+    </main>
+
+    <!-- Tab 3: Ask Tongtong -->
+    <main id="mTabAsk" class="m-main hidden">
+      <div class="intel-ring">
+        <div class="intel-inner">
+          <div class="brand-row">
+            <img src="/m/assets/tongtong-mascot.svg" alt="通通助手" class="brand-avatar" />
+            <div>
+              <div class="brand-title">问问通通助手</div>
+              <div class="brand-sub">秒查名下高危账户与外呼重点</div>
+            </div>
+          </div>
+          <form id="mAskForm" class="ask-form">
+            <input id="mAskInput" type="text" class="ask-input" placeholder="如：25号最危险的前5个超套账户" />
+            <button type="submit" class="ask-btn">提问</button>
+          </form>
+          <div class="chip-row">
+            <button class="m-chip" data-q="本月25号最危险的前5个超套账户">25号超套Top5</button>
+            <button class="m-chip" data-q="T-3临期急需续费的预付费客户">T-3临期急办</button>
+            <button class="m-chip" data-q="下个月激活宽限期到期卡数最多的客户">下月宽限期大户</button>
+          </div>
+        </div>
+      </div>
+      <div id="mAskResult" class="feed-list" style="margin-top:12px"></div>
+    </main>
+
+    <!-- Bottom Tab Bar -->
+    <nav class="m-tabbar" aria-label="移动端导航">
+      <button class="tab-btn active" data-mtab="tasks">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+        <span>待办预警</span>
+      </button>
+      <button class="tab-btn" data-mtab="customers">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+        <span>客户360°</span>
+      </button>
+      <button class="tab-btn" data-mtab="ask">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"/></svg>
+        <span>问通通</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- GPU-Accelerated iOS Action Sheet (Strictly hidden until user taps a card) -->
+  <div id="mSheetMask" class="sheet-mask hidden"></div>
+  <section id="mActionSheet" class="action-sheet hidden" aria-modal="true" role="dialog">
+    <div class="sheet-handle"><span></span></div>
+    <div class="sheet-hdr">
+      <div style="min-width:0;flex:1">
+        <div id="msBadgeRow" class="badge-group"></div>
+        <div id="msTitle" class="sheet-title truncate">--</div>
+        <div id="msSub" class="sheet-sub mono">--</div>
+      </div>
+      <button id="msClose" class="sheet-close" aria-label="关闭">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+      </button>
+    </div>
+
+    <div class="sheet-body">
+      <div id="msReasons" class="tag-wrap" style="margin-top:0"></div>
+
+      <div class="intel-ring">
+        <div class="intel-inner">
+          <div class="sub-box-hdr">
+            <strong style="font-size:12.5px">通通助手 · 外呼提词器</strong>
+            <button id="msRefineBtn" class="refine-btn">DeepSeek 精修</button>
+          </div>
+          <div id="msAiBody"></div>
+        </div>
+      </div>
+
+      <div class="sub-box">
+        <div class="sub-box-hdr">
+          <strong>脱敏重点卡明细</strong>
+          <span class="mono text-blue" style="font-size:10.5px">已掩码保护</span>
+        </div>
+        <div id="msCards" class="mono"></div>
+      </div>
+    </div>
+
+    <div class="sheet-foot">
+      <div class="foot-2col">
+        <button id="msCallBtn" class="btn-soft">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#007aff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.12.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.58 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
+          <span>一键模拟外呼</span>
+        </button>
+        <button id="msNotifyBtn" class="btn-soft btn-soft-blue">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>
+          <span>发短信/群通知</span>
+        </button>
+      </div>
+      <button id="msResolveBtn" class="btn-resolve">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg>
+        <span>客户已确认调档/续费 · 立即消警</span>
+      </button>
+    </div>
+  </section>
+
+  <script src="/m/assets/mobile.js"></script>
+</body>
+</html>

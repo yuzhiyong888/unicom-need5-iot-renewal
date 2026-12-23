@@ -1,0 +1,93 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="120" height="120">
+  <defs>
+    <!-- Soft Apple studio radial backdrop -->
+    <radialGradient id="bgHalo" cx="50%" cy="45%" r="54%">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="72%" stop-color="#F6F7FB"/>
+      <stop offset="100%" stop-color="#ECEEF6"/>
+    </radialGradient>
+    <!-- Glossy Unicom Red 3D Helmet Gradient -->
+    <linearGradient id="unicomRed" x1="20%" y1="10%" x2="80%" y2="95%">
+      <stop offset="0%" stop-color="#FF5449"/>
+      <stop offset="48%" stop-color="#E60012"/>
+      <stop offset="100%" stop-color="#A8000D"/>
+    </linearGradient>
+    <!-- Ceramic White Body Gradient -->
+    <linearGradient id="ceramicWhite" x1="25%" y1="5%" x2="75%" y2="95%">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="68%" stop-color="#F1F4FA"/>
+      <stop offset="100%" stop-color="#DCE2EE"/>
+    </linearGradient>
+    <!-- Apple Watch Curved Glass Visor -->
+    <linearGradient id="visorGlass" x1="20%" y1="0%" x2="80%" y2="100%">
+      <stop offset="0%" stop-color="#273147"/>
+      <stop offset="45%" stop-color="#141926"/>
+      <stop offset="100%" stop-color="#0B0E17"/>
+    </linearGradient>
+    <!-- Glowing Sky Blue AI Eyes -->
+    <linearGradient id="eyeGlow" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#7EE8FF"/>
+      <stop offset="100%" stop-color="#0095FF"/>
+    </linearGradient>
+    <filter id="softShadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="5" stdDeviation="4" flood-color="#1D1D1F" flood-opacity="0.16"/>
+    </filter>
+    <filter id="cyanBloom" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="1.8" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+
+  <!-- Base Circle -->
+  <circle cx="60" cy="60" r="58" fill="url(#bgHalo)"/>
+
+  <!-- Cute Unicom Antenna + Glowing Signal Knot -->
+  <path d="M60 24 L60 15" stroke="url(#unicomRed)" stroke-width="4" stroke-linecap="round"/>
+  <rect x="54.2" y="7.5" width="11.6" height="11.6" rx="3.4" transform="rotate(45 60 13.3)" fill="url(#unicomRed)" filter="url(#softShadow)"/>
+  <rect x="57.2" y="10.5" width="5.6" height="5.6" rx="1.6" transform="rotate(45 60 13.3)" fill="none" stroke="#FFFFFF" stroke-width="1.5"/>
+
+  <!-- Character Group -->
+  <g filter="url(#softShadow)">
+    <!-- Lower cute ceramic shoulders -->
+    <path d="M32 104 C33 88, 45 84, 60 84 C75 84, 87 88, 88 104 Z" fill="url(#ceramicWhite)"/>
+    <!-- Mini Unicom knot badge on chest -->
+    <rect x="56.4" y="90.4" width="7.2" height="7.2" rx="2" transform="rotate(45 60 94)" fill="url(#unicomRed)"/>
+    <circle cx="60" cy="94" r="1.4" fill="#FFFFFF"/>
+
+    <!-- Left & Right Unicom Red Ear Pods -->
+    <rect x="19" y="45" width="12" height="24" rx="6" fill="url(#unicomRed)"/>
+    <rect x="89" y="45" width="12" height="24" rx="6" fill="url(#unicomRed)"/>
+    <rect x="21.5" y="49" width="3" height="10" rx="1.5" fill="#FFFFFF" opacity="0.38"/>
+    <rect x="91.5" y="49" width="3" height="10" rx="1.5" fill="#FFFFFF" opacity="0.38"/>
+
+    <!-- Main 3D Ceramic Head Shell -->
+    <rect x="25" y="25" width="70" height="60" rx="28" fill="url(#ceramicWhite)"/>
+    <!-- Unicom Red Top Accent Band -->
+    <path d="M36 28 C44 22.5, 76 22.5, 84 28 C78 32, 42 32, 36 28 Z" fill="url(#unicomRed)"/>
+    <!-- Glossy Ceramic Top Specular -->
+    <ellipse cx="48" cy="31" rx="14" ry="3.5" fill="#FFFFFF" opacity="0.52"/>
+
+    <!-- Curved Dark Glass Face Visor -->
+    <rect x="33" y="37" width="54" height="38" rx="18" fill="url(#visorGlass)"/>
+    <!-- Subtle Curved Glass Reflection -->
+    <path d="M41 41 C52 38, 68 38, 79 41 C75 46, 45 46, 41 41 Z" fill="#FFFFFF" opacity="0.14"/>
+
+    <!-- Friendly Glowing Sky-Blue AI Eyes (with blink class) -->
+    <g filter="url(#cyanBloom)">
+      <ellipse cx="48" cy="54" rx="5.2" ry="6.2" fill="url(#eyeGlow)"/>
+      <ellipse cx="72" cy="54" rx="5.2" ry="6.2" fill="url(#eyeGlow)"/>
+      <!-- Cute eye sparkles -->
+      <circle cx="49.8" cy="51.8" r="1.7" fill="#FFFFFF"/>
+      <circle cx="73.8" cy="51.8" r="1.7" fill="#FFFFFF"/>
+      <!-- Warm AI Smile -->
+      <path d="M54.5 63.5 Q60 68.5 65.5 63.5" fill="none" stroke="#60D5FF" stroke-width="2.6" stroke-linecap="round"/>
+    </g>
+
+    <!-- Soft cute rosy cheeks inside visor -->
+    <ellipse cx="40.5" cy="61.5" rx="3.4" ry="1.8" fill="#FF5A79" opacity="0.45"/>
+    <ellipse cx="79.5" cy="61.5" rx="3.4" ry="1.8" fill="#FF5A79" opacity="0.45"/>
+  </g>
+</svg>
