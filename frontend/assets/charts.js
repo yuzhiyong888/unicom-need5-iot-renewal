@@ -1,6 +1,25 @@
 /* ECharts 5 Apple Health / Stocks 极简高定可视化套件（零重叠、一眼看懂） */
 window.RiskCharts = (() => {
   const instances = new Map();
+  // The first screen uses native SVG. Share just one library download with the drawer.
+  let pending;
+  function ready() {
+    if (window.echarts) return Promise.resolve();
+    if (pending) return pending;
+    pending = new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = '/assets/vendor/echarts.min.js?v=5';
+      script.onload = resolve;
+      script.onerror = () => {
+        pending = null;
+        script.remove();
+        reject(new Error('图表资源暂时无法加载'));
+      };
+      document.head.append(script);
+    });
+    return pending;
+  }
+
 
   const COLORS = {
     postpaid_overage: '#FF3B30',
@@ -74,31 +93,12 @@ window.RiskCharts = (() => {
     const filtered = lineFilter === 'all' ? raw : raw.filter((p) => p.risk_type === lineFilter);
     const isPoolPctMode = lineFilter === 'postpaid_overage';
 
-    let picked;
-    if (lineFilter === 'all') {
-      // Balanced spotlight across all 3 risk lines so red/amber/blue top risks all shine clearly
-      const byType = ['postpaid_overage', 'prepaid_expire', 'grace_expire'].flatMap((t) =>
-        raw
-          .filter((p) => p.risk_type === t)
-          .sort((a, b) => (t === 'postpaid_overage' ? Number(b.risk_score || 0) - Number(a.risk_score || 0) : Number(b.at_risk_revenue || 0) - Number(a.at_risk_revenue || 0)))
-          .slice(0, 3)
-      );
-      const seen = new Set(byType.map((x) => x.alert_id));
-      const extra = raw
-        .filter((p) => !seen.has(p.alert_id))
-        .sort((a, b) => Number(b.at_risk_revenue || 0) - Number(a.at_risk_revenue || 0))
-        .slice(0, Math.max(0, 10 - byType.length));
-      picked = [...byType, ...extra].sort((a, b) => Number(b.at_risk_revenue || 0) - Number(a.at_risk_revenue || 0)).slice(0, 10);
-    } else {
-      picked = [...filtered]
-        .sort((a, b) =>
-          isPoolPctMode
-            ? Number(b.risk_score || 0) - Number(a.risk_score || 0)
-            : Number(b.at_risk_revenue || 0) - Number(a.at_risk_revenue || 0)
-        )
-        .slice(0, 10);
-    }
-    const sorted = picked.reverse();
+    // Rank the full selection. A pool can exceed 100% even when its risk score is capped.
+    // Older running servers expose actual usage only in the stage label.
+    const value = p => isPoolPctMode
+      ? Number(p.metric_primary ?? /已达([\d.]+)%/.exec(p.stage_tag)?.[1] ?? p.risk_score ?? 0)
+      : Number(p.at_risk_revenue ?? 0);
+    const sorted = filtered.slice().sort((a, b) => value(b) - value(a)).slice(0, 10).reverse();
 
     if (!sorted.length) {
       chart.clear();
@@ -117,7 +117,7 @@ window.RiskCharts = (() => {
     const data = sorted.map((p) => {
       const baseColor = COLORS[p.risk_type] || '#007AFF';
       const val = isPoolPctMode
-        ? Number(p.risk_score || 0)
+        ? value(p)
         : Number(p.at_risk_revenue || 0) / 10000;
       return {
         value: val,
@@ -155,7 +155,7 @@ window.RiskCharts = (() => {
       },
       xAxis: {
         type: 'value',
-        name: isPoolPctMode ? '风险/水位指数' : '风险敞口 (万元)',
+        name: isPoolPctMode ? '共享池水位' : '风险敞口 (万元)',
         nameTextStyle: { color: COLORS.axisText, fontSize: 11 },
         axisLine: { show: false },
         axisLabel: { color: COLORS.axisText, fontSize: 11, formatter: isPoolPctMode ? '{value}%' : '¥{value}万' },
@@ -184,7 +184,7 @@ window.RiskCharts = (() => {
             formatter: (params) => {
               const m = params.data.meta;
               if (isPoolPctMode) {
-                return `${m.stage_tag} · ${formatWan(m.at_risk_revenue)}`;
+                return `${value(m)}% · ${formatWan(m.at_risk_revenue)}`;
               }
               return `${formatWan(m.at_risk_revenue)} · ${Number(m.card_count || 0).toLocaleString()}张`;
             }
@@ -409,7 +409,7 @@ window.RiskCharts = (() => {
   }
 
   return {
-    renderTopRiskBarChart,
+    ready, renderTopRiskBarChart,
     renderExpiryTimelineChart,
     renderRiskDonutChart,
     renderDrawerGaugeChart,

@@ -51,6 +51,12 @@ class Refresh(BaseModel):
 
 
 class Question(BaseModel):
+    conversation: str = Field("", max_length=48, pattern=r"^[a-zA-Z0-9_-]*$")
+    online: bool = True
+    task: str = Field("", max_length=32)
+    alert_id: str = Field("", max_length=80)
+    previous: str = Field("", max_length=24)
+    candidates: list[str] = Field(default_factory=list, max_length=10)
     manager: str = ""
     question: str = Field(min_length=1, max_length=500)
 
@@ -64,5 +70,3 @@ class WebhookConfig(BaseModel):
     url: str = ""
     provider: Literal["auto", "wecom", "feishu", "dingtalk"] = "auto"
     h5_base_url: str = "http://127.0.0.1:8000"
-
-

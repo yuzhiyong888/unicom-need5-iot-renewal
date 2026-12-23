@@ -1,7 +1,7 @@
 (() => {
   // Zero-dependency 60fps Mobile H5 Controller: single bootstrap + 0ms client filtering + optimistic UI
   const params = new URLSearchParams(window.location.search);
-  const API_BASE = (params.get('api') || window.UNICOM_API_BASE || '').replace(/\/+$/, '');
+  const API_BASE = window.UNICOM_MOBILE_GATEWAY ?? (params.get('api') || window.UNICOM_API_BASE || '').replace(/\/+$/, '');
   const apiUrl = (path) => `${API_BASE}${path}`;
 
   const st = {
@@ -249,11 +249,11 @@
       $('msSub').textContent = `${item.account_id} · ${Number(item.card_count).toLocaleString()}张卡 · ${item.account_manager}`;
       $('msReasons').innerHTML = (item.reason_tags || []).map((t) => `<span class="reason-pill"># ${esc(t)}</span>`).join('');
       if (item.instant_advice) renderAdviceBody(item.instant_advice);
-      else $('msAiBody').textContent = '点击精修获取外呼提词和客户短信';
+      else $('msAiBody').textContent = '点「查看建议」获取电话提纲和短信';
       $('msNotifyBtn').disabled = item.status === 'resolved';
       const refBtn = $('msRefineBtn');
       refBtn.disabled = false;
-      refBtn.textContent = String(item.ai_mode || '').includes('online') ? '通通在线 ✓' : 'DeepSeek 精修';
+      refBtn.textContent = String(item.ai_mode || '').includes('online') ? '已更新' : '查看建议';
 
       const rBtn = $('msResolveBtn');
       if (item.status === 'resolved') {
@@ -353,7 +353,7 @@
     const ticket = sheetRevision;
     const btn = $('msRefineBtn');
     btn.disabled = true;
-    btn.textContent = 'DeepSeek 推演中...';
+    btn.textContent = '读取中…';
     try {
       const res = await fetch(apiUrl(`/api/alerts/${encodeURIComponent(id)}/ai-advice`), {
         method: 'POST',
@@ -369,13 +369,13 @@
       }
       if (st.activeId === id) {
         renderAdviceBody(adv);
-        btn.textContent = String(res.mode || '').includes('online') ? '通通在线 ✓' : '本地精修 ✓';
+        btn.textContent = String(res.mode || '').includes('online') ? '已更新' : '本地建议';
       }
-      toast('通通助手已完成话术精修');
+      toast('已更新沟通建议');
     } catch (_) {
       if (ticket !== sheetRevision) return;
-      btn.textContent = '重试精修';
-      toast('在线精修超时，当前话术已可直接使用');
+      btn.textContent = '重新获取';
+      toast('未能更新，已保留原有内容');
     } finally {
       if (ticket === sheetRevision) btn.disabled = false;
     }
@@ -452,6 +452,47 @@
   }
 
   // Instant 0ms local search preview + background server enrichment
+  let consultTask='',consultPrevious='',consultList=[],conversation='';
+  $('mOnline').onchange=()=>{++askRevision;conversation='';$('mAskResult').replaceChildren();};
+  function clearConsult(){
+    consultTask='';consultPrevious='';consultList=[];conversation='';$('mAskInput').value='';
+  }
+  function addConsult(res,box){
+    const panel=box.firstElementChild;
+    if(!panel)return;
+    if(res.context_task)consultTask=res.context_task;
+    consultPrevious=res.previous||'';conversation=res.conversation||'';
+    if(res.customers?.length>1||res.topic==='客户清单'||res.topic==='联系顺序'||res.topic==='月费排名')consultList=(res.customers||[]).slice(0,10).map(x=>x.task);
+    panel.style.whiteSpace='pre-wrap';
+    const meta=document.createElement('div');
+    meta.style.cssText='font-size:12px;color:#596e8d;margin-bottom:5px';
+    meta.textContent=[res.topic||'预警清单',res.demo?'模拟数据':'本批记录',res.ref,res.mode==='deepseek_online'?'DeepSeek 在线回答':res.fallback?'本地答复（模型暂不可用）':'本地查询'].filter(Boolean).join(' · ');
+    panel.prepend(meta);
+    if(res.draft){
+      const draft=document.createElement('p');draft.textContent=res.draft;
+      draft.style.cssText='padding:12px;margin:10px 0;background:#edf4ff;border-radius:12px;user-select:text;white-space:pre-wrap';
+      const copy=document.createElement('button');copy.type='button';copy.className='m-chip';copy.textContent='复制成稿';
+      copy.onclick=async()=>{
+        try{await navigator.clipboard.writeText(res.draft);copy.textContent='已复制';}
+        catch{
+          const range=document.createRange();range.selectNodeContents(draft);
+          const selection=getSelection();selection.removeAllRanges();selection.addRange(range);
+          try{if(document.execCommand('copy')){selection.removeAllRanges();copy.textContent='已复制';return;}}catch{}
+          copy.textContent='请长按话术复制';
+        }
+      };
+      panel.append(draft,copy);
+    }
+    (res.evidence||[]).forEach(t=>{const p=document.createElement('p');p.style.cssText='margin-top:6px;color:#53657a;white-space:pre-wrap';p.textContent=t;panel.append(p);});
+    const row=document.createElement('div');row.style.cssText='display:flex;flex-wrap:wrap;gap:6px;margin-top:10px';
+    for(const q of res.suggestions||[]){
+      const btn=document.createElement('button');btn.className='m-chip';btn.type='button';btn.textContent=q;
+      btn.onclick=()=>{$('mAskInput').value=q;runAsk(q);};row.append(btn);
+    }
+    const clear=document.createElement('button');clear.className='m-chip';clear.type='button';clear.textContent='新对话';
+    clear.onclick=()=>{++askRevision;clearConsult();box.replaceChildren();$('mAskInput').focus();};
+    row.append(clear);panel.append(row);
+  }
   async function runAsk(q) {
     const ticket = ++askRevision;
     const text = q.trim();
@@ -482,23 +523,31 @@
       `;
     };
 
-    if (localHits.length) {
-      renderResults(`本地预览，等待全量核算 ·  ${localHits.length} 个重点高危账户（点任意卡片立即外呼处置）：`, localHits);
+    if (localHits.length && !consultTask && /top|前\d|哪些/i.test(text)) {
+      renderResults(`正在核对，先显示 ${localHits.length} 条相关预警`, localHits);
     } else {
-      box.innerHTML = '<div class="empty-box">通通助手正在检索全量账户...</div>';
+      box.innerHTML = '<div class="empty-box">正在查看记录…</div>';
     }
 
     try {
       const res = await fetch(apiUrl('/api/ai/query'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ question: text, manager: st.manager })
+        body: JSON.stringify({ question: text, conversation,online:$('mOnline').checked,manager: st.manager,task:consultTask,previous:consultPrevious,candidates:consultList })
       }).then(readJson);
       if (ticket === askRevision && res && res.summary) {
         renderResults(res.summary, (res.items || []));
+        addConsult(res,box);
+        for(const row of res.customers||[]) {
+          const hit=document.createElement('button');
+          hit.className='m-card mv-item';
+          hit.textContent=row.name+' · '+row.score+' 分 · '+(row.next_date||row.urgency)+' ›';
+          hit.onclick=()=>window.dispatchEvent(new CustomEvent('mobileFocus',{detail:row.task}));
+          box.append(hit);
+        }
       }
     } catch {
-      if (ticket === askRevision) box.textContent = '全量问数失败，请联网后重试';
+      if (ticket === askRevision) box.textContent = '暂时查不到记录，请联网后重试';
     }
   }
 
@@ -519,6 +568,7 @@
   $('mRefreshBtn').addEventListener('click', () => loadBootstrap(true));
   $('mManagerSelect').addEventListener('change', (e) => {
     st.manager = e.target.value;
+    clearConsult();
     ++askRevision;
     $('mAskResult').replaceChildren();
     applyHome({alerts: [], customers: [], kpi: {}});
@@ -543,6 +593,8 @@
       $('mTabTasks').classList.toggle('hidden', st.tab !== 'tasks');
       $('mTabCustomers').classList.toggle('hidden', st.tab !== 'customers');
       $('mTabAsk').classList.toggle('hidden', st.tab !== 'ask');
+      $('mTabVisits').classList.toggle('hidden', st.tab !== 'visits');
+      window.scrollTo(0,0);
     });
   });
 
@@ -563,6 +615,7 @@
     });
   });
 
+  window.addEventListener('visitSaved', () => loadBootstrap());
   // Init (1 single bootstrap HTTP call!)
   (async () => {
     try {

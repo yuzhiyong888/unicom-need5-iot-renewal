@@ -1,0 +1,28 @@
+.m-tabbar{grid-template-columns:repeat(4,1fr)}
+#mvFeed,#mvDialog{font-size:13px;line-height:1.6;overflow-wrap:anywhere;color:#182540}
+.mv-head,.mv-end,.mv-options{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.mv-head h2{font-size:19px;margin:0}
+.mv-head button,.mv-options button{color:#145bdc;font-size:13px;padding:8px 11px;background:#fff;border-radius:16px;white-space:nowrap}
+.mv-head button:disabled{opacity:.4}
+.mv-options{margin:10px 0}
+.mv-options button{font-size:12px;color:#5b6880;flex:1;padding:8px 5px}
+.mv-options .on{background:#173257;color:white}
+.mv-caption,.mv-item p,#mvDialog p{font-size:12px;color:#606f87;margin:7px 0}
+.mv-item{display:block;width:100%;margin-bottom:10px;text-align:left;color:#172746;font-size:13px}
+.mv-item b{font-size:15px}
+.mv-item strong{white-space:nowrap;color:#cc2544}
+.mv-end{border-top:1px solid #edf0f4;margin-top:10px;padding-top:8px;color:#4e6280;font-size:12px}
+.mv-end span{color:#135bdc;font-weight:bold}
+#mvDialog{border:none;width:min(100%,448px);margin:auto auto 0;padding:0;border-radius:23px 23px 0 0;max-height:93vh;max-height:93dvh;max-width:100%;background:white}
+#mvDialog::backdrop{background:#08183166}
+#mvDialog header{padding:10px 17px;border-bottom:1px solid #edf0f4;position:sticky;top:0;background:white}
+#mvDialog header b{font-size:16px}
+.mv-scroll{padding:6px 17px calc(22px + env(safe-area-inset-bottom,0px))}
+.mv-signal{color:#ca334a;font-weight:600}
+#mvForm label:not([hidden]){display:block;margin:12px 0;font-weight:600}
+#mvForm select,#mvForm input:not([type=checkbox]){display:block;width:100%;margin-top:6px;background:#f4f6fa;border:1px solid #e0e6ef;border-radius:12px;padding:10px;color:#112240;font:inherit;font-size:16px}
+.mv-talk{background:#eef4ff;color:#244e8e;padding:10px 13px;border-radius:14px}
+#mvScript{user-select:text;-webkit-user-select:text}
+.mv-submit{border-radius:14px;color:white;font-weight:600;width:100%;background:#135ae3;min-height:46px;font-size:15px}
+#mvForm [role=alert]{color:#bc2244}
+.mv-log{border-top:1px solid #edf0f4;padding:8px 0}

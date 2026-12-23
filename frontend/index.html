@@ -2,12 +2,12 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8" />
+  <link rel="icon" href="/assets/tongtong-mascot.svg" type="image/svg+xml">
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>中国联通 · 通通助手｜物联网 SIM 卡风控与续约平台</title>
-  <script src="https://cdn.tailwindcss.com"></script>
-  <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.1/dist/echarts.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/lucide@0.460.0/dist/umd/lucide.min.js"></script>
-  <link rel="stylesheet" href="/assets/app.css" />
+  <link rel="stylesheet" href="/assets/vendor/utilities.css">
+  <link rel="stylesheet" href="/assets/app.css?v=talk6" />
+  <link rel="stylesheet" href="/assets/decision.css?v=talk6">
 </head>
 <body class="text-[#1D1D1F] min-h-screen overflow-x-hidden">
   <div class="apple-backdrop" aria-hidden="true"></div>
@@ -27,8 +27,8 @@
           <span id="scanTargetBadge" class="px-3 py-1 rounded-full text-xs font-mono font-semibold bg-red-50 text-[#D70015]">500,000 卡</span>
         </div>
         <div class="space-y-2 text-xs font-mono text-[#6E6E73]">
-          <div id="scanStep1" class="flex justify-between"><span>01 脱敏加载与 PII 匿名校验</span><span class="scan-status">执行中</span></div>
-          <div id="scanStep2" class="flex justify-between"><span>02 后付费 25日 95% 与单卡离群</span><span class="scan-status">等待</span></div>
+          <div id="scanStep1" class="flex justify-between"><span>01 读取卡表并检查脱敏结果</span><span class="scan-status">执行中</span></div>
+          <div id="scanStep2" class="flex justify-between"><span>02 后付费共享池与单卡离群</span><span class="scan-status">等待</span></div>
           <div id="scanStep3" class="flex justify-between"><span>03 预付费自动续约豁免与分轨</span><span class="scan-status">等待</span></div>
           <div id="scanStep4" class="flex justify-between"><span>04 激活宽限期自然月独立核算</span><span class="scan-status">等待</span></div>
         </div>
@@ -44,52 +44,72 @@
   </div>
 
   <!-- Apple Spotlight Modal for Tongtong Assistant (Ctrl+K / Floating Orb) -->
-  <div id="spotlightMask" class="hidden fixed inset-0 z-[75] bg-black/25 backdrop-blur-md flex items-start justify-center pt-20 px-4">
-    <div class="intel-halo max-w-2xl w-full" onclick="event.stopPropagation()">
-      <div class="intel-halo-inner p-5 space-y-4">
-        <div class="flex items-center gap-3">
-          <img src="/assets/tongtong-mascot.svg" alt="通通助手" class="w-11 h-11 rounded-full border border-black/[0.08] shadow-xs shrink-0" />
-          <form id="aiQueryForm" class="flex-1 flex items-center gap-2">
-            <input id="aiQueryInput" type="text" placeholder="例如 张伟负责的车联网预付费敞口超5万 Top 5"
-              class="flex-1 bg-transparent text-sm sm:text-base text-[#1D1D1F] placeholder-[#86868B] focus:outline-none" />
-            <button type="submit" class="btn-blue px-4 py-1.5 rounded-full text-xs font-semibold shrink-0">查数</button>
-          </form>
-          <button id="closeSpotlightBtn" class="p-1.5 rounded-full hover:bg-black/[0.06] text-[#86868B]">
-            <i data-lucide="x" class="w-4 h-4"></i>
-          </button>
+    <section id="spotlightMask" class="hidden fixed inset-0 z-[75] bg-black/25 flex items-start justify-center pt-20 px-4" aria-label="通通助手" role="dialog" aria-modal="true">
+      <button id="tcWait" class="bg-white rounded-full px-4 py-2 text-sm" type="button">正在打开通通助手…</button>
+      <section id="tcPanel" hidden onclick="event.stopPropagation()">
+        <div class="tcHead">
+          <img src="/assets/tongtong-mascot.svg" alt="">
+          <div><b>通通助手</b><small id="tcContext"></small></div>
+          <button type="button" aria-pressed="true" id="tcMode" title="切换 DeepSeek 与本地查询">DeepSeek</button><button type="button" id="tcClear">新对话</button>
+          <button type="button" id="closeSpotlightBtn" aria-label="关闭">×</button>
         </div>
-        <div class="flex flex-wrap items-center gap-1.5 text-[11.5px] pt-1 border-t border-black/[0.06]">
-          <span class="text-[#86868B]">快捷提问：</span>
-          <button class="ai-chip px-3 py-1 rounded-full bg-[#f5f5f7] hover:bg-blue-50 hover:text-[#007AFF] text-[#424245] transition" data-q="本月25号共享池超过95%最容易超套的前5个账户">25日超套 Top5</button>
-          <button class="ai-chip px-3 py-1 rounded-full bg-[#f5f5f7] hover:bg-blue-50 hover:text-[#007AFF] text-[#424245] transition" data-q="T-3临近到期停用需要立刻外呼的预付费客户">T-3 临期急办</button>
-          <button class="ai-chip px-3 py-1 rounded-full bg-[#f5f5f7] hover:bg-blue-50 hover:text-[#007AFF] text-[#424245] transition" data-q="下个月激活宽限期到期卡数最多的客户">下月宽限期大户</button>
-        </div>
-        <div id="aiQueryResult" class="hidden space-y-2.5 max-h-[52vh] overflow-y-auto pt-1"></div>
-      </div>
-    </div>
-  </div>
+        <div id="aiQueryResult"></div>
+        <form id="aiQueryForm" class="tcComposer">
+          <input id="aiQueryInput" autocomplete="off" aria-label="提问" placeholder="试试「站在采购的角度，你会怎么反驳我？」">
+          <button type="submit">提问</button>
+        </form>
+        <div class="tcScope"><span id="tcPrivacy">仅发送脱敏问题和业务指标，请勿输入个人信息。</span><button id="tcAll" type="button">不指定客户</button></div>
+      </section>
+    </section>
 
   <!-- Standalone H5 Mobile QR Modal (Decoupled from PC Layout — Open Only When Scanning/Demoing) -->
-  <div id="qrFullscreenModal" class="hidden fixed inset-0 z-[85] bg-black/40 backdrop-blur-lg flex items-center justify-center p-5" onclick="App.closeQrFullscreen()">
+  <div id="qrFullscreenModal" style="overflow-y:auto;align-items:safe center" class="hidden fixed inset-0 z-[85] bg-black/40 backdrop-blur-lg flex items-center justify-center p-5" onclick="App.closeQrFullscreen()">
     <div class="apple-card max-w-md w-full p-7 text-center space-y-5" onclick="event.stopPropagation()">
       <div class="flex items-center justify-between gap-2">
         <div class="flex items-center gap-2.5 text-left">
-          <div class="brand-mark !w-8 !h-8 shrink-0"><div class="brand-knot !w-3.5 !h-3.5"></div></div>
+          <img class="brand-mark" src="/assets/tongtong-mascot.svg" alt="中国联通">
           <div>
-            <div class="text-sm font-bold text-[#1D1D1F] leading-tight">独立 H5 移动端 · 扫码直达</div>
-            <div class="text-[11px] text-[#86868B]">与 PC 后台物理分离，独立部署于 /m</div>
+            <div class="text-sm font-bold text-[#1D1D1F] leading-tight">扫码打开手机端</div>
+            <div class="text-[11px] text-[#86868B]">选择云端演示或本机联动</div>
           </div>
         </div>
         <button onclick="App.closeQrFullscreen()" class="p-1.5 rounded-full bg-black/[0.05] hover:bg-black/[0.1] text-[#6E6E73]"><i data-lucide="x" class="w-4 h-4"></i></button>
       </div>
 
+      <div class="qr-switch" role="group" aria-label="选择扫码数据来源">
+        <button type="button" id="qrAutoTab" class="hidden" data-live-url="" aria-controls="qrAutoPanel" aria-pressed="false">通用码</button>
+        <button type="button" id="qrCloudTab" class="hidden" aria-controls="qrCloudPanel" aria-pressed="true">固定云端码</button>
+        <button type="button" id="qrLocalTab" aria-controls="qrLocalPanel" aria-pressed="false">本机联动码</button>
+      </div>
+      <section id="qrAutoPanel" class="hidden space-y-4">
+        <div class="text-sm font-semibold text-[#007AFF]">一张码 · 开机关机都可扫</div>
+        <img id="autoQrImg" alt="通通助手开关机通用二维码" style="display:block;width:min(254px,100%);margin:12px auto;background:white;border-radius:14px;border:1px solid #e2e8f0" />
+        <p class="text-sm leading-relaxed text-[#56565d]">优先连接 UUMit，同步本机经营台。<br>连接失败或超过 4.2 秒，自动进入独立云端版。<br>两边的模拟回执分别保存。</p>
+        <div class="flex items-center justify-center gap-2 flex-wrap">
+          <button type="button" id="copyAutoQr" class="btn-blue px-4 py-2 rounded-full text-sm">复制通用链接</button>
+          <a class="btn-ghost px-3 py-2 rounded-full text-sm" id="downloadAutoQr" download="通通助手-通用码.svg">保存二维码</a>
+        </div>
+        <a id="autoMobile" class="block text-xs text-[#007AFF] break-all"  target="_blank" rel="noopener noreferrer"></a>
+      </section>
+      <section id="qrCloudPanel" class="hidden space-y-4">
+        <div class="text-sm font-semibold text-[#007AFF]">手机流量可扫 · 电脑关机后仍可用</div>
+        <img id="cloudQrImg" alt="云端模拟演示 H5 固定二维码" style="display:block;width:min(254px,100%);margin:12px auto;background:white;border-radius:14px;border:1px solid #e2e8f0" />
+        <p class="text-sm leading-relaxed text-[#56565d]">50 万张模拟卡，所有扫码者共享演示结果。<br>派单、回执和消警仅同步到云端看板。</p>
+        <div class="flex items-center justify-center gap-2 flex-wrap">
+          <a id="cloudDesk" class="btn-blue px-4 py-2 rounded-full text-sm"  target="_blank" rel="noopener noreferrer">打开云端看板</a>
+          <button type="button" id="copyCloudQr" class="btn-ghost px-3 py-2 rounded-full text-sm">复制 H5 链接</button>
+        </div>
+        <a id="cloudMobile" class="block text-xs text-[#007AFF] break-all"  target="_blank" rel="noopener noreferrer"></a>
+      </section>
+      <section id="qrLocalPanel" class="hidden space-y-4">
+      <p class="text-xs text-[#56565d]">同步本机演示数据，电脑和服务须保持在线。</p>
       <div class="flex justify-center">
         <span id="qrModeBadge" class="px-3 py-1 rounded-full text-[11px] font-semibold bg-black/[0.05] text-[#6E6E73]">正在检测网络...</span>
       </div>
 
       <div class="inline-flex p-4 rounded-3xl bg-white border border-black/[0.08] shadow-lg relative">
         <img id="qrFullscreenImg" src="" alt="独立H5扫码二维码" class="w-56 h-56 block" />
-        <div class="w-9 h-9 rounded-xl bg-[#E60012] border-[3px] border-white shadow-md flex items-center justify-center absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2">
+        <div id="qrCenterMark" class="w-9 h-9 rounded-xl bg-[#E60012] border-[3px] border-white shadow-md flex items-center justify-center absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2">
           <div class="w-3 h-3 border-2 border-white rounded-[2px] rotate-45"></div>
         </div>
       </div>
@@ -101,10 +121,10 @@
           <i data-lucide="radio" class="w-3.5 h-3.5"></i><span>开启 5G 公网扫码</span>
         </button>
         <button onclick="App.copyQrUrl()" class="btn-ghost px-3.5 py-2 rounded-full text-xs font-medium">复制链接</button>
-        <a href="/m" target="_blank" class="btn-ghost px-3.5 py-2 rounded-full text-xs font-medium text-[#007AFF]">独立窗口打开 H5 ↗</a>
+        <a id="openNetworkH5" href="/m" target="_blank" rel="noopener noreferrer" class="btn-ghost px-3.5 py-2 rounded-full text-xs font-medium text-[#007AFF]">打开 H5</a>
       </div>
 
-      <p id="tunnelHintText" class="text-[11px] text-[#86868B] leading-relaxed">路演或给客户演示时点「开启 5G 公网扫码」，任意手机无需连同一 Wi-Fi 直接扫；演示完一键关闭即可。</p>
+      <p id="tunnelHintText" class="text-[11px] text-[#86868B] leading-relaxed">用手机流量扫码前，先开启 5G 公网扫码。结束后可在这里关闭。</p>
 
       <details class="pt-3 border-t border-black/[0.06] text-xs text-left">
         <summary class="cursor-pointer text-[#6E6E73] hover:text-[#1D1D1F] select-none font-medium">自定义固定公网域名（可选）</summary>
@@ -113,11 +133,12 @@
           <button type="submit" class="btn-ghost px-3 py-1.5 rounded-full font-semibold shrink-0">保存</button>
         </form>
       </details>
+      </section>
     </div>
   </div>
 
   <!-- Global Draggable Floating Tongtong Assistant Mascot (Always Visible Across All Views) -->
-  <div id="tongtongFab" class="tongtong-fab" style="right: 28px; bottom: 32px;" title="按住可全屏任意拖动，轻点呼出通通助手 (⌘K)" role="button" tabindex="0" aria-label="通通助手">
+  <div id="tongtongFab" class="tongtong-fab" style="right: 12px; bottom: 12px;" title="按住可全屏任意拖动，轻点呼出通通助手 (⌘K)" role="button" tabindex="0" aria-label="通通助手">
     <div class="tongtong-orb-ring">
       <div class="tongtong-orb-inner">
         <img src="/assets/tongtong-mascot.svg" alt="通通助手" class="w-full h-full object-cover pointer-events-none" draggable="false" />
@@ -132,15 +153,16 @@
     <div class="max-w-[1280px] mx-auto h-full px-5 flex items-center justify-between gap-4">
       <!-- Left: Brand -->
       <div class="flex items-center gap-2.5 cursor-pointer" onclick="App.switchNav('overview')">
-        <div class="brand-mark"><div class="brand-knot"></div></div>
-        <span class="text-[15px] font-bold tracking-tight text-[#1D1D1F]">中国联通 · 物联网风控</span>
+        <img class="brand-mark" src="/assets/tongtong-mascot.svg" alt="中国联通">
+        <span class="text-[15px] font-bold tracking-tight text-[#1D1D1F]">中国联通 · 通通助手</span>
       </div>
 
-      <!-- Center: Clean 3-Tab Segmented Control (Pure PC Admin Portal) -->
+      <!-- Center: PC navigation (Pure PC Admin Portal) -->
       <nav class="seg-track" aria-label="主导航">
-        <button class="seg-tab active" data-nav="overview">总览</button>
+        <button class="seg-tab active" data-nav="overview">经营总览</button>
+        <button class="seg-tab" data-nav="portrait"><i data-lucide="sparkles"></i>AI 客户画像</button>
         <button class="seg-tab" data-nav="workspace">风险处置</button>
-        <button class="seg-tab" data-nav="settings">数据与配置</button>
+        <button class="seg-tab" id="reviewNav" aria-haspopup="dialog" aria-controls="dcModal">跟进结果</button>
       </nav>
 
       <!-- Right: Minimalist Actions -->
@@ -156,6 +178,7 @@
           </select>
           <i data-lucide="chevron-down" class="w-3.5 h-3.5 text-[#6E6E73] pointer-events-none absolute right-2.5"></i>
         </div>
+        <button data-nav="settings" class="desk-settings" title="数据与配置" aria-label="数据与配置"><i data-lucide="settings"></i></button>
         <button id="quickSimulateBtn" title="生成 50 万张模拟卡并替换当前卡表，重新核算三条风险线" class="btn-dark px-4 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap">
           <i data-lucide="zap" class="w-3.5 h-3.5 text-amber-400"></i>
           <span>50万卡压测</span>
@@ -169,23 +192,24 @@
 
     <!-- ==================== TAB 1: MINIMALIST OVERVIEW ==================== -->
     <section id="view-overview" class="view-section space-y-8">
-      <!-- Hero Keynote Section -->
+      <section id="decision" aria-label="续约工作台"><div class="dc-loading">正在读取客户清单…</div></section>
+      <div id="riskAnchor"></div>
       <div class="flex flex-col lg:flex-row lg:items-end justify-between gap-6 pt-2">
         <div class="space-y-2.5">
           <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/85 border border-black/[0.06] shadow-xs text-xs text-[#6E6E73]">
             <span class="w-2 h-2 rounded-full bg-[#FF3B30] animate-pulse"></span>
-            <span>距 26 日 00:00 出账</span>
+            <span id="billingLabel">距 26 日 00:00 出账</span>
             <b id="hdrCountdown" class="font-mono text-[#D70015] tabular-nums">--:--:--</b>
             <span class="text-black/15">|</span>
-            <span id="hdrLlmStatus" class="text-emerald-700 font-medium">通通助手在线</span>
+            <span id="hdrLlmStatus" class="text-emerald-700 font-medium">通通助手 · 已配置模型</span>
             <span class="text-black/15">|</span>
-            <span>PII 全脱敏</span>
+            <span>信息已脱敏</span>
           </div>
           <h1 class="text-3xl sm:text-[38px] font-bold tracking-tight text-[#1D1D1F] leading-[1.15]">
-            物联网存量续约与 SIM 卡风控总览
+            预警明细
           </h1>
           <p class="text-sm text-[#6E6E73]">
-            支持 50 万卡仿真压测 · 后付费 25 日防超套 · 预付费到期停用 · 激活宽限期独立预控
+            后付费 <span data-run-day>25</span> 日防超套 · 预付费到期停用 · 激活宽限期独立预控
           </p>
         </div>
 
@@ -197,17 +221,17 @@
           </div>
           <div class="h-10 w-px bg-black/10 hidden sm:block"></div>
           <div>
-            <div class="text-xs text-[#6E6E73] font-medium">三线总风险敞口</div>
+            <div class="text-xs text-[#6E6E73] font-medium">合计风险敞口</div>
             <div id="kpiTotalExposure" class="text-3xl sm:text-4xl font-bold font-mono tracking-tight text-[#1D1D1F] tabular-nums mt-1">¥--</div>
           </div>
           <div class="h-10 w-px bg-black/10 hidden sm:block"></div>
           <div>
             <div class="text-xs text-emerald-700 font-semibold flex items-center gap-2">
-              <span>预计护航挽回</span>
+              <span>假设挽回金额</span>
               <span id="roiSliderVal" class="font-mono">45%</span>
             </div>
             <div id="roiSaved" class="text-3xl sm:text-4xl font-bold font-mono tracking-tight text-emerald-600 tabular-nums mt-1">¥--</div>
-            <input id="roiRecoverySlider" type="range" min="20" max="80" step="5" value="45" class="apple-slider mt-1.5 w-32" />
+            <input id="roiRecoverySlider" type="range" min="0" max="100" step="1" value="45" class="apple-slider mt-1.5 w-32" />
           </div>
         </div>
       </div>
@@ -223,10 +247,10 @@
           </div>
           <div class="flex items-baseline gap-2">
             <span id="kpiPostpaidAccounts" class="text-4xl font-bold font-mono tracking-tight text-[#1D1D1F] tabular-nums">--</span>
-            <span class="text-sm text-[#6E6E73]">个高危账户</span>
+            <span class="text-sm text-[#6E6E73]">个高风险账户</span>
           </div>
           <div class="flex items-center justify-between text-xs text-[#6E6E73] pt-3 border-t border-black/[0.06]">
-            <span>25 日预计避免超套 <b id="kpiOverageCost" class="text-[#D70015] font-mono">¥--</b></span>
+            <span><span data-run-day>25</span> 日预计超套 <b id="kpiOverageCost" class="text-[#D70015] font-mono">¥--</b></span>
             <span class="text-[#007AFF] font-semibold">进入处置 ›</span>
           </div>
         </div>
@@ -236,7 +260,7 @@
             <span class="inline-flex items-center gap-2 text-sm font-semibold text-[#1D1D1F]">
               <span class="w-2.5 h-2.5 rounded-full bg-[#FF9500]"></span>预付费到期停用
             </span>
-            <span class="text-xs font-mono text-amber-800 bg-amber-50 px-2.5 py-0.5 rounded-full font-semibold">T-15 / T-3</span>
+            <span class="text-xs font-mono text-amber-800 bg-amber-50 px-2.5 py-0.5 rounded-full font-semibold" id="prepaidWindow">T-15 / T-3</span>
           </div>
           <div class="flex items-baseline gap-2">
             <span id="kpiPrepaidCards" class="text-4xl font-bold font-mono tracking-tight text-[#1D1D1F] tabular-nums">--</span>
@@ -260,7 +284,7 @@
             <span class="text-sm text-[#6E6E73]">张 / <b id="kpiGraceAccounts" class="font-mono text-[#1D1D1F]">--</b> 户</span>
           </div>
           <div class="flex items-center justify-between text-xs text-[#6E6E73] pt-3 border-t border-black/[0.06]">
-            <span>与预付费严格独立 · 已消警 <b id="kpiResolvedCount" class="text-emerald-600 font-mono">0</b> 单</span>
+            <span>与预付费严格独立 · 三线已消警 <b id="kpiResolvedCount" class="text-emerald-600 font-mono">0</b> 单</span>
             <span class="text-[#007AFF] font-semibold">进入处置 ›</span>
           </div>
         </div>
@@ -270,20 +294,20 @@
       <div class="apple-card p-6 space-y-4">
         <div class="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 id="heroChartTitle" class="text-base font-bold text-[#1D1D1F]">高危客户 Top 10 风险排行榜</h2>
-            <p id="heroChartSub" class="text-xs text-[#6E6E73] mt-0.5">一行一个脱敏高危账户，点击任意条形直接打开通通助手一户一策</p>
+            <h2 id="heroChartTitle" class="text-base font-bold text-[#1D1D1F]">高风险客户 Top 10</h2>
+            <p id="heroChartSub" class="text-xs text-[#6E6E73] mt-0.5">点客户名称或横条，查看预警详情</p>
           </div>
           <div class="seg-track">
-            <button class="seg-tab active !py-1.5 !px-3.5 !text-xs" data-chart-mode="ranking">高危 Top 排行</button>
-            <button class="seg-tab !py-1.5 !px-3.5 !text-xs" data-chart-mode="timeline">双轨到期波峰</button>
-            <button class="seg-tab !py-1.5 !px-3.5 !text-xs" data-chart-mode="donut">三线敞口结构</button>
+            <button class="seg-tab active !py-1.5 !px-3.5 !text-xs" data-chart-mode="ranking">客户排名</button>
+            <button class="seg-tab !py-1.5 !px-3.5 !text-xs" data-chart-mode="timeline">到期分布</button>
+            <button class="seg-tab !py-1.5 !px-3.5 !text-xs" data-chart-mode="donut">风险金额</button>
           </div>
         </div>
         <!-- Clean line filter pills shown in ranking mode -->
         <div id="rankingFilterBar" class="flex flex-wrap items-center justify-between gap-2 pt-1">
           <div class="flex flex-wrap items-center gap-1.5">
             <button class="sub-seg active !py-1 !px-3 !text-xs" data-rank-line="all">全部 Top 10（按敞口）</button>
-            <button class="sub-seg !py-1 !px-3 !text-xs" data-rank-line="postpaid_overage">后付费超套水位</button>
+            <button class="sub-seg !py-1 !px-3 !text-xs" data-rank-line="postpaid_overage">共享池用量</button>
             <button class="sub-seg !py-1 !px-3 !text-xs" data-rank-line="prepaid_expire">预付费到期停用</button>
             <button class="sub-seg !py-1 !px-3 !text-xs" data-rank-line="grace_expire">激活宽限期到期</button>
           </div>
@@ -296,33 +320,9 @@
         <div id="chartHeroStage" class="w-full h-[380px]"></div>
       </div>
 
-      <!-- Clean Top 5 Priority List -->
-      <div class="apple-card p-6 space-y-4">
-        <div class="flex items-center justify-between gap-3">
-          <div>
-            <h2 class="text-base font-bold text-[#1D1D1F]">本周最高优先必访客户</h2>
-            <p class="text-xs text-[#6E6E73] mt-0.5">按「风险指数 × 商业价值」自动排序，支持手机 H5 实时联动消警</p>
-          </div>
-          <div class="flex items-center gap-2">
-            <button onclick="App.exportCsv('all')" class="btn-ghost px-3.5 py-1.5 rounded-full text-xs font-medium">导出清单</button>
-            <button onclick="App.switchNav('workspace')" class="btn-blue px-3.5 py-1.5 rounded-full text-xs font-semibold">查看全部预警</button>
-          </div>
-        </div>
-        <div class="overflow-x-auto">
-          <table class="w-full text-left border-collapse text-xs">
-            <thead>
-              <tr class="border-b border-black/[0.06] text-[#86868B] font-medium">
-                <th class="py-3 px-2">专线 / 阶段</th>
-                <th class="py-3 px-2">脱敏客户 / 账户</th>
-                <th class="py-3 px-2">归属经理</th>
-                <th class="py-3 px-2 text-right">核心指标</th>
-                <th class="py-3 px-2 text-right">风险敞口</th>
-                <th class="py-3 px-2 text-right">处置</th>
-              </tr>
-            </thead>
-            <tbody id="overviewTopTableBody" class="divide-y divide-black/[0.045]"></tbody>
-          </table>
-        </div>
+      <div class="desk-exports">
+        <button onclick="App.exportCsv('all')" class="btn-ghost">导出预警清单</button>
+        <button onclick="App.switchNav('workspace')" class="btn-blue">查看全部预警</button>
       </div>
     </section>
 
@@ -333,7 +333,7 @@
           <button class="sub-seg active" data-ws="postpaid">后付费共享池</button>
           <button class="sub-seg" data-ws="prepaid">预付费到期停用</button>
           <button class="sub-seg" data-ws="grace">激活宽限期</button>
-          <button class="sub-seg" data-ws="customers">客户 360° 画像</button>
+          <button class="sub-seg" data-ws="customers">客户明细</button>
           <button class="sub-seg" data-ws="notifications">提醒流水 <span id="wsNotifCount" class="font-mono opacity-80">0</span></button>
         </div>
 
@@ -454,7 +454,7 @@
               </label>
             </div>
             <div class="col-span-2 sm:col-span-3 pt-1 flex justify-end">
-              <button type="submit" class="btn-dark px-5 py-2 rounded-full text-xs font-semibold">保存并秒级重算</button>
+              <button type="submit" class="btn-dark px-5 py-2 rounded-full text-xs font-semibold">保存并重新计算</button>
             </div>
           </form>
         </div>
@@ -481,7 +481,7 @@
                 <option value="wecom">企业微信机器人</option>
                 <option value="dingtalk">钉钉机器人</option>
               </select>
-              <input id="whH5Base" type="text" value="http://127.0.0.1:8000" placeholder="H5 访问基地址" class="apple-input font-mono" />
+              <input id="whH5Base" type="text" placeholder="H5 访问基地址" class="apple-input font-mono" />
             </div>
             <div class="flex items-center gap-2">
               <button type="submit" class="btn-blue px-4 py-1.5 rounded-full font-semibold">保存配置</button>
@@ -491,7 +491,7 @@
 
           <div class="pt-3 border-t border-black/[0.06] space-y-2">
             <div class="flex items-center justify-between text-xs">
-              <span class="font-bold text-[#1D1D1F]">PII 脱敏与操作审计日志</span>
+              <span class="font-bold text-[#1D1D1F]">脱敏与操作记录</span>
               <button onclick="App.loadAuditLogs()" class="text-[#007AFF] font-medium">刷新</button>
             </div>
             <div id="auditLogsList" class="space-y-1.5 max-h-36 overflow-y-auto font-mono text-[11px]"></div>
@@ -566,15 +566,15 @@
               <img src="/assets/tongtong-mascot.svg" alt="通通助手" class="w-9 h-9 rounded-full border border-black/[0.08] shrink-0" />
               <div>
                 <div class="text-xs font-bold text-[#1D1D1F] flex items-center gap-2">
-                  通通助手 · 一户一策
+                  跟进建议
                   <span id="drwAiModeBadge" class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-black/[0.05] text-[#6E6E73]">待生成</span>
                 </div>
-                <div class="text-[10.5px] text-emerald-700">仅传脱敏指标 · 零 PII 外发</div>
+                <div class="text-[10.5px] text-emerald-700">仅使用脱敏指标</div>
               </div>
             </div>
-            <button id="drwGenAiBtn" class="btn-blue px-3.5 py-1.5 rounded-full text-xs font-semibold">生成/刷新策略</button>
+            <button id="drwGenAiBtn" class="btn-blue px-3.5 py-1.5 rounded-full text-xs font-semibold">查看建议</button>
           </div>
-          <div id="drwAiContent" class="text-xs text-[#6E6E73]">点击上方按钮，由通通助手输出调档测算、客户经理督办单及客户外呼话术。</div>
+          <div id="drwAiContent" class="text-xs text-[#6E6E73]">查看费用估算、跟进步骤和电话提纲。</div>
         </div>
       </div>
     </div>
@@ -597,7 +597,12 @@
     </div>
   </aside>
 
-  <script src="/assets/charts.js"></script>
-  <script src="/assets/app.js?v=quick500k"></script>
+  <dialog id="dcModal" aria-labelledby="dcTitle"></dialog>
+  <script src="/assets/pc-icons.js?v=talk6"></script>
+  <script src="/assets/charts.js?v=talk6"></script>
+  <script src="/assets/app.js?v=talk6"></script>
+  <script src="/assets/summary.js?v=talk6"></script>
+  <script src="/assets/portrait.js?v=talk6"></script>
+  <script src="/assets/decision.js?v=talk6"></script>
 </body>
 </html>

@@ -66,6 +66,7 @@ def scan(cards, ref_date="2026-07-25", rules=None):
         used=("used_mb", "sum"),
         active=("active", "sum"),
         known_active=("known_active", "sum"),
+        monthly=("monthly_fee", "sum"),
         total_cards=("account_id", "size"),
         zero_active=("zero_active", "sum"),
     )
@@ -74,6 +75,7 @@ def scan(cards, ref_date="2026-07-25", rules=None):
             total_cards=int(r.total_cards),
             active_cards=int(r.active), known_active=int(r.known_active),
             zero_active=int(r.zero_active),
+            usage_mb=round(float(r.used), 4), monthly_fee=round(float(r.monthly), 2),
         )
         for r in totals.itertuples()
     }
@@ -237,7 +239,9 @@ def customer_profiles(snapshot, manager="", search=""):
     rows = []
     q = (search or "").strip().lower()
     for rec in by_cust.values():
-        if q and not any(q in str(rec[k]).lower() for k in ("customer_id", "customer_name", "industry", "account_manager")):
+        if q and not any(q in str(value).lower() for value in (
+            rec["customer_id"], rec["customer_name"], rec["industry"], rec["account_manager"], *rec["account_ids"]
+        )):
             continue
         silent_pct = round(rec["zero_active"] / max(1, rec["active_cards"]) * 100, 1) if rec["active_cards"] else 0.0
         total_active = rec["postpaid_alerts"] + rec["prepaid_alerts"] + rec["grace_alerts"]
@@ -297,7 +301,7 @@ def overview(snapshot, rules, manager=""):
     for bucket in next(iter(stats.values()))["timeline"]:
         pair = [sum(stats[m]["timeline"][bucket][j] for m in selected) for j in range(2)]
         timeline.append(dict(bucket=bucket, prepaid_cards=pair[0], grace_cards=pair[1]))
-    fields = "alert_id customer_name account_id risk_type risk_score at_risk_revenue card_count severity stage_tag".split()
+    fields = "alert_id customer_name account_id risk_type risk_score metric_primary at_risk_revenue card_count severity stage_tag".split()
     clock = datetime.now()
     base = ref.replace(hour=clock.hour, minute=clock.minute)
     bill = ref.replace(day=min(rules.billing_day, ref.days_in_month))
@@ -308,4 +312,3 @@ def overview(snapshot, rules, manager=""):
                 last_scan_ms=snapshot.get("calc_ms", 0), kpi=kpi, risk_distribution=distribution,
                 matrix_points=[{k: a[k] for k in fields} for a in active], expiry_timeline=timeline,
                 managers=sorted(stats))
-

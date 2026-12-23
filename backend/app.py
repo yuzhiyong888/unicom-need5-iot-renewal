@@ -27,12 +27,20 @@ from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import ValidationError
 
-from . import db
+from . import consult, dialogue, db, retention_api, mobile_gateway
 from .core import advisor, cleaner
 from .core.risk_engine import POST, PRE, customer_profiles, overview
 from .core.simulator import simulate
 from .schemas import Demo, Question, Refresh, Rules, Send, Simulation, Update, WebhookConfig
 
+external_key = dialogue.configured_key()
+if external_key:
+    advisor.KEY = external_key
+    advisor.BASE = "https://api.deepseek.com"
+    advisor.MODEL = dialogue.MODEL
+del external_key
+
+PORT = int(os.getenv("DEMO_PORT", "8000"))
 FRONT = db.ROOT / "frontend"
 H5_DIR = db.ROOT / "h5"
 
@@ -50,7 +58,7 @@ async def lifespan(app):
     db.init()
     with db.connect(True) as c:
         if not c.execute("SELECT 1 FROM cards LIMIT 1").fetchone():
-            seed(c, Simulation(card_count=50000))
+            seed(c, Simulation(card_count=500000 if os.getenv('DEMO_500K') == '1' else 50000))
     await run_in_threadpool(warm_mobile)
     try:
         yield
@@ -60,8 +68,35 @@ async def lifespan(app):
 
 
 app = FastAPI(title="物联网存量客户续约风险 AI 画像与智能预警系统", lifespan=lifespan)
+app.include_router(retention_api.router)
 app.add_middleware(GZipMiddleware, minimum_size=500)
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
+
+
+def qr_origins():
+    # Two optional *public addresses* only. Never serve environment files.
+    try:
+        links=json.loads((FRONT / "assets/qr-origins.json").read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        links={}
+    if not isinstance(links,dict):
+        links={}
+    origins={}
+    for key in ("live","cloud"):
+        url=os.getenv("TONGTONG_"+key.upper()+"_ORIGIN", links.get(key))
+        if isinstance(url,str) and re.fullmatch(r"https://[A-Za-z0-9.-]+(?::[0-9]{1,5})?/?", url):
+            origins[key]=url.rstrip("/")
+    return origins
+
+
+QR_ORIGINS = qr_origins()
+
+
+@app.get("/assets/qr-origins.json", include_in_schema=False)
+def qr_configuration():
+    return QR_ORIGINS
+
+
 app.mount("/assets", StaticFiles(directory=FRONT / "assets", check_dir=False), name="assets")
 app.mount("/m/assets", StaticFiles(directory=H5_DIR / "assets", check_dir=False), name="h5_assets")
 
@@ -209,6 +244,9 @@ def filtered(c, risk_type, severity="", status="", stage_tag="", manager="", sea
             rows = [a for a in rows if a[key] == value]
     if stage_tag == "actionable":
         rows = [a for a in rows if a["severity"] != "medium" and a["status"] != "resolved"]
+    elif re.fullmatch(r"T-\d+", stage_tag):
+        pattern = re.compile(re.escape(stage_tag) + r"(?!\d)")
+        rows = [a for a in rows if pattern.match(a["stage_tag"])]
     elif stage_tag and stage_tag != "all":
         rows = [a for a in rows if stage_tag in a["stage_tag"]]
     if search:
@@ -239,7 +277,7 @@ def detail(alert_id: str):
         payload, advice = c.execute("SELECT payload,advice FROM details WHERE alert_id=?", (alert_id,)).fetchone()
         d = json.loads(payload)
         ref = pd.Period(db.get(c, "ref"), "M")
-        history = [dict(x) for x in c.execute("SELECT * FROM notifications WHERE alert_id=? ORDER BY notification_id DESC", (alert_id,))]
+        history = [] if db.public_demo.get() else [dict(x) for x in c.execute("SELECT * FROM notifications WHERE alert_id=? ORDER BY notification_id DESC", (alert_id,))]
         threshold = db.rules(c).postpaid_threshold_pct
         demo = db.get(c, "source", "simulate") == "simulate"
     trend = []
@@ -260,6 +298,8 @@ async def advice(alert_id: str, body: Refresh = Refresh()):
         version = db.get(c, "version")
         if cached and not body.force_refresh:
             return json.loads(cached)
+    if db.public_demo.get():
+        return dict(alert_id=alert_id, mode="offline_fallback", pii_sanitized=True, advice=advisor.template(a))
     result = await advisor.advise(a)
     with db.connect(True) as c:
         if version == db.get(c, "version"):
@@ -280,6 +320,10 @@ def redact(text):
 
 @app.patch("/api/alerts/{alert_id}/status")
 def change(alert_id: str, body: Update):
+    if db.public_demo.get():
+        if body.status != "resolved":
+            raise HTTPException(403, "公网演示仅支持确认消警")
+        body = Update(status="resolved", operator="移动演示")
     with db.connect(True) as c:
         a = find(c, alert_id)
         cancel = int(body.status == "resolved" and a["status"] != "resolved" and
@@ -309,10 +353,14 @@ def _detect_provider(url: str, declared: str) -> str:
     return "wecom"
 
 
+def default_webhook():
+    return WebhookConfig(h5_base_url=f"http://127.0.0.1:{PORT}").model_dump()
+
+
 def mobile_origin(cfg):
-    url = urlsplit(cfg.get("h5_base_url") or "http://127.0.0.1:8000")
+    url = urlsplit(cfg.get("h5_base_url") or f"http://127.0.0.1:{PORT}")
     if url.scheme not in ("http", "https") or not url.hostname:
-        return "http://127.0.0.1:8000"
+        return f"http://127.0.0.1:{PORT}"
     host = url.hostname
     if ":" in host:
         host = f"[{host}]"
@@ -334,18 +382,29 @@ def _dispatch_webhook(cfg: dict, title: str, text: str) -> dict:
         payload = {"msgtype": "text", "text": {"content": f"{title}\n{text}"}}
     try:
         r = httpx.post(url, json=payload, timeout=4.0)
-        return {"dispatched": r.status_code < 400, "status_code": r.status_code, "provider": provider}
+        ok = r.is_success
+        try:
+            reply = r.json()
+        except ValueError:
+            reply = None
+        if isinstance(reply, dict):
+            # Chat robots can return HTTP 200 even when the message is rejected.
+            ok = ok and all(str(reply[k]) == "0" for k in ("code", "errcode", "StatusCode") if k in reply)
+        return {"dispatched": ok, "status_code": r.status_code, "provider": provider,
+                "reason": "" if ok else "机器人未确认接收"}
     except Exception as exc:
         return {"dispatched": False, "provider": provider, "reason": type(exc).__name__}
 
 
 @app.post("/api/notifications/send")
 def send(body: Send):
+    if db.public_demo.get():
+        body = Send(alert_ids=body.alert_ids[:1], channel="sms", recipient_role="customer")
     items, skipped = [], 0
     webhook_res = {"dispatched": False, "reason": "not_configured"}
     with db.connect(True) as c:
         index = {a["alert_id"]: a for a in db.load(c)["alerts"]}
-        wh_cfg = db.get(c, "webhook", WebhookConfig().model_dump())
+        wh_cfg = db.get(c, "webhook", default_webhook())
         roles = ["manager", "customer"] if body.recipient_role == "both" else [body.recipient_role]
         for aid in body.alert_ids:
             if aid not in index:
@@ -368,7 +427,7 @@ def send(body: Send):
                         set_state(c, a, "notified")
                 else:
                     skipped += 1
-        if items and wh_cfg.get("enabled") and wh_cfg.get("url"):
+        if items and not db.public_demo.get() and wh_cfg.get("enabled") and wh_cfg.get("url"):
             first = items[0]
             h5_link = f"{mobile_origin(wh_cfg)}/m?alert_id={first['alert_id']}"
             webhook_res = _dispatch_webhook(
@@ -381,11 +440,34 @@ def send(body: Send):
 
 
 @app.get("/api/notifications")
-def notifications(page: int = Query(1, ge=1), page_size: int = Query(30, ge=1, le=1000)):
+def notifications(page: int = Query(1, ge=1), page_size: int = Query(30, ge=1, le=1000),
+                  manager: str = "", search: str = ""):
+    # Bucket by current alert before paginating so manager totals match the displayed rows.
     with db.connect() as c:
-        rows = c.execute("SELECT * FROM notifications ORDER BY notification_id DESC LIMIT ? OFFSET ?",
-                         (page_size, (page-1)*page_size))
-        return dict(total=c.execute("SELECT count(*) FROM notifications").fetchone()[0], items=[dict(x) for x in rows])
+        current = db.cached(c, "notification-alerts", lambda: {
+            a["alert_id"]: a for a in db.load(c)["alerts"]
+        })
+        needle = search.strip().casefold()
+        offset = (page - 1) * page_size
+        if not needle and not manager:
+            rows = c.execute("SELECT * FROM notifications ORDER BY notification_id DESC LIMIT ? OFFSET ?",
+                             (page_size, offset))
+            return dict(total=c.execute("SELECT count(*) FROM notifications").fetchone()[0],
+                        items=[dict(row, available=row["alert_id"] in current) for row in rows])
+        items, total = [], 0
+        for row in c.execute("SELECT * FROM notifications ORDER BY notification_id DESC"):
+            alert = current.get(row["alert_id"], {})
+            if manager and alert.get("account_manager") != manager:
+                continue
+            if needle and not any(needle in str(value or "").casefold() for value in (
+                row["recipient_masked"], row["alert_id"], alert.get("customer_name"),
+                alert.get("account_id"), alert.get("account_manager"), alert.get("industry")
+            )):
+                continue
+            if offset <= total < offset + page_size:
+                items.append(dict(row, available=bool(alert)))
+            total += 1
+    return dict(total=total, items=items)
 
 
 @app.get("/api/rules")
@@ -456,11 +538,14 @@ def trigger(body: Demo):
 
 
 @app.post("/api/ai/query")
-def query(body: Question):
-    with db.connect(True) as c:
-        result = advisor.query(body.question, db.load(c), body.manager)
-        db.audit(c, "ai_query", f"本地查询命中{result['matched_count']}条")
-        return result
+async def query(body: Question, request: Request):
+    origin = request.headers.get("origin", "")
+    cross_site = request.headers.get("sec-fetch-site") == "cross-site"
+    own_origin = not origin or origin in ("https://" + request.headers.get("host",""), "http://" + request.headers.get("host",""), QR_ORIGINS.get("live"))
+    key = advisor.KEY if body.online and own_origin and not cross_site else ""
+    result = await run_in_threadpool(consult.answer_local, body, bool(key))
+    context = result.pop("_context", None)
+    return await dialogue.complete(result, context, body.conversation, key)
 
 
 @app.get("/api/audit/logs")
@@ -526,6 +611,8 @@ def upload_contacts(background: BackgroundTasks, file: UploadFile):
             if cur.rowcount:
                 matched_rules += 1
                 matched_cards += cur.rowcount
+        if matched_cards:
+            db.put(c, "source", "upload")
         res = db.rebuild(c, db.get(c, "ref"), db.rules(c), start=t)
         db.audit(c, "contacts_merged", f"双表关联更新 {matched_rules} 账户 / {matched_cards} 张卡归属", masked_cnt)
     return dict(
@@ -551,24 +638,34 @@ def contacts_template():
 @app.get("/api/webhook")
 def get_webhook():
     with db.connect() as c:
-        cfg = db.get(c, "webhook", WebhookConfig().model_dump())
+        cfg = db.get(c, "webhook", default_webhook())
     return dict(
         enabled=bool(cfg.get("enabled")),
         configured=bool(cfg.get("url")),
         url_masked=_mask_url(cfg.get("url", "")),
         provider=cfg.get("provider", "auto"),
-        h5_base_url=cfg.get("h5_base_url", "http://127.0.0.1:8000"),
+        h5_base_url=cfg.get("h5_base_url", f"http://127.0.0.1:{PORT}"),
     )
 
 
 @app.put("/api/webhook")
 def save_webhook(body: WebhookConfig):
     with db.connect(True) as c:
-        prev = db.get(c, "webhook", WebhookConfig().model_dump())
+        prev = db.get(c, "webhook", default_webhook())
         final_url = body.url.strip() or prev.get("url", "")
         if not body.enabled and not body.url.strip():
             final_url = prev.get("url", "")
-        cfg = dict(enabled=body.enabled, url=final_url, provider=body.provider, h5_base_url=body.h5_base_url.strip() or "http://127.0.0.1:8000")
+        h5_base = body.h5_base_url.strip() if "h5_base_url" in body.model_fields_set else prev["h5_base_url"]
+        if body.enabled and not final_url:
+            raise HTTPException(422, "请先填写 Webhook 地址")
+        cfg = dict(enabled=body.enabled, url=final_url, provider=body.provider,
+                   h5_base_url=h5_base or f"http://127.0.0.1:{PORT}")
+        try:
+            parsed = urlsplit(cfg["h5_base_url"])
+            if not parsed.hostname or parsed.scheme not in ("http", "https") or parsed.port == 0:
+                raise ValueError
+        except ValueError as exc:
+            raise HTTPException(422, "请填写完整有效的 H5 访问基地址") from exc
         db.put(c, "webhook", cfg)
         db.audit(c, "webhook_updated", f"enabled={cfg['enabled']} provider={cfg['provider']}")
     return dict(enabled=cfg["enabled"], configured=bool(cfg["url"]), url_masked=_mask_url(cfg["url"]),
@@ -578,7 +675,7 @@ def save_webhook(body: WebhookConfig):
 @app.post("/api/webhook/test")
 def test_webhook():
     with db.connect(True) as c:
-        cfg = db.get(c, "webhook", WebhookConfig().model_dump())
+        cfg = db.get(c, "webhook", default_webhook())
         res = _dispatch_webhook(
             cfg,
             "【中国联通 · 通通助手】Webhook 连通性测试成功",
@@ -638,6 +735,7 @@ class _PublicTunnelManager:
         self._public_url = ""
         self._error = ""
         self._ready = threading.Event()
+        self._gateway = None
 
     def available(self) -> bool:
         return bool(shutil.which("ssh"))
@@ -703,6 +801,7 @@ class _PublicTunnelManager:
             self._public_url = ""
             self._error = ""
             self._ready.clear()
+            self._gateway, port = mobile_gateway.listen(app)
             cmd = [
                 ssh_exe,
                 "-o", "StrictHostKeyChecking=no",
@@ -725,7 +824,11 @@ class _PublicTunnelManager:
             )
             if os.name == "nt" and hasattr(subprocess, "CREATE_NO_WINDOW"):
                 kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
-            proc = subprocess.Popen(cmd, **kwargs)
+            try:
+                proc = subprocess.Popen(cmd, **kwargs)
+            except OSError:
+                self._stop_locked()
+                raise
             self._proc = proc
             threading.Thread(target=self._reader, args=(proc,), daemon=True).start()
 
@@ -743,6 +846,9 @@ class _PublicTunnelManager:
         return url
 
     def _stop_locked(self):
+        if self._gateway:
+            self._gateway.should_exit = True
+            self._gateway = None
         proc = self._proc
         self._proc = None
         self._public_url = ""
@@ -777,7 +883,7 @@ atexit.register(_tunnel.stop, False)
 @app.get("/api/network-info")
 def network_info():
     lan_ip = _detect_lan_ip()
-    lan_url = f"http://{lan_ip}:8000/m"
+    lan_url = f"http://{lan_ip}:{PORT}/m"
     tunnel_url = _tunnel.current_url()
     tunnel_running = bool(tunnel_url)
     with db.connect() as c:
@@ -790,7 +896,7 @@ def network_info():
     qr_url = f"{public_base}/m" if public_base else lan_url
     return dict(
         lan_ip=lan_ip,
-        port=8000,
+        port=PORT,
         lan_url=lan_url,
         public_base_url=public_base,
         qr_url=qr_url,
@@ -803,8 +909,11 @@ def network_info():
 
 @app.post("/api/tunnel/start")
 def start_public_tunnel():
+    with db.connect() as c:
+        if db.get(c, "source") != "simulate" or db.get(c, "webhook", {}).get("enabled"):
+            raise HTTPException(409, "请使用模拟卡表并关闭真实机器人后再开启临时演示")
     try:
-        _tunnel.start(port=8000)
+        _tunnel.start(port=PORT)
     except Exception as exc:
         raise HTTPException(502, str(exc)) from exc
     return network_info()
@@ -835,6 +944,3 @@ def qrcode_svg(url: str = Query(..., min_length=4, max_length=600)):
     buf = io.BytesIO()
     qr.save(buf, kind="svg", scale=7, border=2, dark="#1D1D1F", light="#FFFFFF", xmldecl=False)
     return Response(buf.getvalue(), media_type="image/svg+xml", headers={"Cache-Control": "no-store"})
-
-
-

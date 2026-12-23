@@ -12,7 +12,7 @@ from .risk_engine import GRACE, LABEL, POST, PRE, customer_profiles
 load_dotenv(ROOT / ".env")
 BASE = os.getenv("LLM_BASE_URL", "https://api.deepseek.com/v1").rstrip("/")
 KEY = os.getenv("LLM_API_KEY", "").strip()
-MODEL = os.getenv("LLM_MODEL", "deepseek-chat")
+MODEL = os.getenv("LLM_MODEL", "deepseek-flash")
 FALLBACK = os.getenv("OFFLINE_FALLBACK", "true").lower() not in ("false", "0", "no")
 
 
@@ -70,7 +70,7 @@ async def advise(a):
               "值必须原样选自" + json.dumps(checks, ensure_ascii=False) +
               "。事实：" + json.dumps(facts, ensure_ascii=False))
     try:
-        async with asyncio.timeout(20), httpx.AsyncClient(timeout=20) as client:
+        async with asyncio.timeout(20), httpx.AsyncClient(timeout=20, trust_env=False, follow_redirects=False) as client:
             response = await client.post(BASE + "/chat/completions",
                 headers={"Authorization": "Bearer " + KEY},
                 json=dict(model=MODEL, messages=[dict(role="user", content=prompt)],

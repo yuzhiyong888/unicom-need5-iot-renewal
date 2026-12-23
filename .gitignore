@@ -35,3 +35,18 @@ build/
 *.spec
 logs/
 *.log
+
+# Local demo routes, generated QR codes and runtime artifacts
+.tongtong-*
+frontend/assets/qr-origins.json
+frontend/assets/auto-h5.svg
+frontend/assets/cloud-h5.svg
+*.sqlite3
+*.db-*
+*.sqlite-*
+*.sqlite3-*
+*.xlsm
+*.tsv
+*.parquet
+*.zip
+*.bak

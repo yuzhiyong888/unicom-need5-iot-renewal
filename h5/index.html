@@ -3,8 +3,9 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>通通助手 · 移动外勤 H5（中国联通）</title>
+  <title>通通助手 · 续约跟进</title>
   <link rel="stylesheet" href="/m/assets/mobile.css" />
+  <link rel="stylesheet" href="/m/assets/visits.css">
 </head>
 <body>
   <div id="mToast" role="status" class="m-toast hidden"></div>
@@ -57,7 +58,7 @@
         <button class="seg-btn" data-m-filter="resolved">已消警</button>
       </div>
       <div id="mAlertsFeed" class="feed-list">
-        <div class="empty-box">正在秒级加载风控预警...</div>
+        <div class="empty-box">正在读取预警…</div>
       </div>
     </main>
 
@@ -74,29 +75,45 @@
           <div class="brand-row">
             <img src="/m/assets/tongtong-mascot.svg" alt="通通助手" class="brand-avatar" />
             <div>
-              <div class="brand-title">问问通通助手</div>
-              <div class="brand-sub">秒查名下高危账户与外呼重点</div>
+              <div class="brand-title">通通助手</div>
+              <div class="brand-sub">请勿输入真实姓名、电话和卡号</div>
             </div>
           </div>
+          <label style="display:flex;gap:6px;align-items:center;font-size:12px;margin:10px 0"><input type="checkbox" id="mOnline" checked>使用 DeepSeek 分析脱敏指标</label>
           <form id="mAskForm" class="ask-form">
-            <input id="mAskInput" type="text" class="ask-input" placeholder="如：25号最危险的前5个超套账户" />
+            <input id="mAskInput" type="text" class="ask-input" placeholder="输入客户编号，或问续约问题" />
             <button type="submit" class="ask-btn">提问</button>
           </form>
           <div class="chip-row">
-            <button class="m-chip" data-q="本月25号最危险的前5个超套账户">25号超套Top5</button>
-            <button class="m-chip" data-q="T-3临期急需续费的预付费客户">T-3临期急办</button>
-            <button class="m-chip" data-q="下个月激活宽限期到期卡数最多的客户">下月宽限期大户</button>
+            <button class="m-chip" data-q="今天先联系谁">先联系谁</button>
+            <button class="m-chip" data-q="哪些客户有未结工单">未结工单</button>
+            <button class="m-chip" data-q="预付费 T-3 前5户">三天内停用</button>
+            <button class="m-chip" data-q="宽限期怎么算">宽限期规则</button>
+            <button class="m-chip" data-q="给我一份晨会简报">晨会简报</button>
           </div>
         </div>
       </div>
       <div id="mAskResult" class="feed-list" style="margin-top:12px"></div>
     </main>
 
+    <main id="mTabVisits" class="m-main hidden">
+      <div class="mv-head"><h2>客户跟进</h2><button id="mvRefresh">刷新任务</button></div>
+      <div class="mv-options">
+        <button data-queue="assigned">已派 / 回访</button><button data-queue="open" class="on">待办</button>
+        <button data-queue="expand">扩容</button><button data-queue="done">已办结</button>
+      </div>
+      <div id="mvFeed" aria-live="polite"></div>
+    </main>
+    <dialog id="mvDialog" aria-labelledby="mvTitle"></dialog>
     <!-- Bottom Tab Bar -->
     <nav class="m-tabbar" aria-label="移动端导航">
       <button class="tab-btn active" data-mtab="tasks">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
         <span>待办预警</span>
+      </button>
+      <button class="tab-btn" data-mtab="visits">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="18" rx="3"/><rect x="9" y="2" width="6" height="4" rx="1" fill="white"/><path d="m8 13 3 3 5-6"/></svg>
+        <span>客户跟进</span>
       </button>
       <button class="tab-btn" data-mtab="customers">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
@@ -130,8 +147,8 @@
       <div class="intel-ring">
         <div class="intel-inner">
           <div class="sub-box-hdr">
-            <strong style="font-size:12.5px">通通助手 · 外呼提词器</strong>
-            <button id="msRefineBtn" class="refine-btn">DeepSeek 精修</button>
+            <strong style="font-size:12.5px">电话与短信</strong>
+            <button id="msRefineBtn" class="refine-btn">查看建议</button>
           </div>
           <div id="msAiBody"></div>
         </div>
@@ -150,7 +167,7 @@
       <div class="foot-2col">
         <button id="msCallBtn" class="btn-soft">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#007aff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.12.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.58 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
-          <span>一键模拟外呼</span>
+          <span>模拟外呼</span>
         </button>
         <button id="msNotifyBtn" class="btn-soft btn-soft-blue">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>
@@ -164,6 +181,7 @@
     </div>
   </section>
 
-  <script src="/m/assets/mobile.js"></script>
+  <script src="/m/assets/mobile.js?v=talk6"></script>
+  <script src="/m/assets/visits.js"></script>
 </body>
 </html>

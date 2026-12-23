@@ -3,6 +3,8 @@ from collections import OrderedDict
 from threading import RLock
 import sqlite3
 from contextlib import contextmanager
+from contextvars import ContextVar
+from fastapi import HTTPException
 from datetime import datetime
 from pathlib import Path
 from time import perf_counter
@@ -13,6 +15,7 @@ import pandas as pd
 from .core.risk_engine import overview, scan
 from .schemas import Rules
 
+public_demo = ContextVar("public_demo", default=False)
 ROOT = Path(__file__).resolve().parents[1]
 DB = ROOT / "data/runtime/sim_risk.db"
 
@@ -26,15 +29,19 @@ def elapsed(start):
 
 
 @contextmanager
-def connect(write=False):
+def connect(write=False, *, query_audit_only=False):
+    """Query logs are read directly. They do not change the business snapshot."""
     c = sqlite3.connect(DB, timeout=30)
     c.row_factory = sqlite3.Row
     try:
         c.execute("PRAGMA synchronous=NORMAL")
         c.execute("BEGIN IMMEDIATE" if write else "BEGIN")
+        # Check on the same transaction that reads/writes business records.
+        if public_demo.get() and (get(c, "source") != "simulate" or get(c, "webhook", {}).get("enabled")):
+            raise HTTPException(403, "公网演示仅可使用模拟卡表，且需关闭真实机器人")
         yield c
         # Version and data become visible in the same WAL commit, including across workers.
-        if c.total_changes:
+        if c.total_changes and not query_audit_only:
             put(c, "data_version", uuid4().hex)
         c.commit()
     finally:
@@ -57,6 +64,12 @@ def init():
         CREATE INDEX IF NOT EXISTS idx_account ON cards(account_id);
         CREATE TABLE IF NOT EXISTS details (alert_id TEXT PRIMARY KEY, payload TEXT, advice TEXT);
         CREATE TABLE IF NOT EXISTS states (alert_id TEXT PRIMARY KEY, status TEXT, updated_at TEXT);
+        CREATE TABLE IF NOT EXISTS visits (
+          seq INTEGER PRIMARY KEY, batch TEXT NOT NULL, task TEXT NOT NULL,
+          outcome TEXT NOT NULL, strategy TEXT NOT NULL, amount INTEGER NOT NULL,
+          next_date TEXT NOT NULL, channel TEXT NOT NULL, created_at TEXT NOT NULL,
+          score INTEGER NOT NULL, segment TEXT NOT NULL, alert_id TEXT NOT NULL, before_due INTEGER NOT NULL);
+        CREATE INDEX IF NOT EXISTS idx_visits ON visits(batch,task,seq);
         CREATE TABLE IF NOT EXISTS notifications (
           notification_id INTEGER PRIMARY KEY, alert_id TEXT, stage TEXT, channel TEXT,
           recipient_role TEXT, recipient_masked TEXT, content TEXT, status TEXT, created_at TEXT,
@@ -110,7 +123,7 @@ def close_reader():
 
 def peek(key):
     """Only a non-waiting version check runs on the event loop."""
-    if not _lock.acquire(blocking=False):
+    if public_demo.get() or not _lock.acquire(blocking=False):
         return None
     try:
         if _reader is None or _reader_path != DB:
@@ -203,6 +216,7 @@ def rebuild(c, ref, config, cards=None, source="simulate", quality=None, start=N
                   ((aid, json.dumps(d, ensure_ascii=False)) for aid, d in details.items()))
     if importing:
         put(c, "source", source)
+        put(c, "batch", uuid4().hex)
     put(c, "version", uuid4().hex)
     put(c, "snapshot", s)
     put(c, "rules", config.model_dump())
@@ -218,4 +232,3 @@ def rebuild(c, ref, config, cards=None, source="simulate", quality=None, start=N
     return dict(job_id=item["job_id"], card_count=len(cards), generate_ms=generate, calc_ms=calc,
                 write_ms=write_ms, total_ms=duration, alerts_created=len(details), overview=view,
                 quality=quality or {}, **(quality or {}))
-

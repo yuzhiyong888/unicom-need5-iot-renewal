@@ -45,31 +45,7 @@ body {
 }
 
 /* Unicom Apple Squircle Mark */
-.brand-mark {
-  width: 34px;
-  height: 34px;
-  border-radius: 10px;
-  background: linear-gradient(145deg, #ff3b30 0%, #e60012 100%);
-  box-shadow: 0 4px 12px rgba(230, 0, 18, 0.26), inset 0 1px 0 rgba(255, 255, 255, 0.4);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-.brand-knot {
-  width: 15px;
-  height: 15px;
-  border: 2.2px solid #fff;
-  border-radius: 4px;
-  transform: rotate(45deg);
-  position: relative;
-}
-.brand-knot::after {
-  content: "";
-  position: absolute;
-  inset: 2.5px;
-  border: 1.5px solid rgba(255, 255, 255, 0.85);
-  border-radius: 1.5px;
-}
+.brand-mark {width:42px;height:42px;object-fit:contain;flex-shrink:0}
 
 /* Segmented Navigation */
 .seg-track {
@@ -356,7 +332,7 @@ body {
   height: 68px;
   padding: 2.5px;
   border-radius: 50%;
-  background: linear-gradient(135deg, #ff3b30 0%, #ff9500 30%, #af52de 65%, #007aff 100%);
+  background: linear-gradient(150deg, #fff 0%, #ffc2c9 47%, #e80929 100%);
   box-shadow:
     0 14px 30px -8px rgba(29, 29, 31, 0.28),
     0 4px 12px rgba(230, 0, 18, 0.20);
@@ -411,4 +387,11 @@ body {
 #detailDrawer[aria-busy="true"]::after { content: '正在读取预警详情…'; position: absolute; inset: 45% 0 auto; text-align: center; color: #6e6e73; }
 #aiQueryResult { max-height: 52vh; overflow: auto; overscroll-behavior: contain; }
 .quality-note { margin-top: 6px; color: #515154; line-height: 1.7; overflow-wrap: anywhere; }
-#wsTableBody td[colspan], #overviewTopTableBody td[colspan] { height: 118px; background: #fafafc; }
+#wsTableBody td[colspan] { height: 118px; background: #fafafc; }
+
+#detailDrawer button:disabled { opacity: .55; cursor: not-allowed; }
+
+.qr-switch { display:flex; background:#eff1f5; padding:4px; border-radius:14px; gap:4px }
+.qr-switch button { flex:1; color:#535a69; font-size:14px; font-weight:600; padding:8px 0; border-radius:11px }
+.qr-switch button[aria-pressed=true] { background:white; color:#0564ca; box-shadow:0 1px 4px #20375c19 }
+.qr-switch button:focus-visible { outline:2px solid #007aff; outline-offset:1px }

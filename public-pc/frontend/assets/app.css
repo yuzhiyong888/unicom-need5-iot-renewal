@@ -1,0 +1,397 @@
+/* 中国联通 · 通通助手 — Apple Minimalist Liquid Glass Design System */
+
+:root {
+  --canvas: #f5f5f7;
+  --ink: #1d1d1f;
+  --sub: #6e6e73;
+  --muted: #86868b;
+  --unicom: #e60012;
+  --blue: #007aff;
+  --spring: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+* { box-sizing: border-box; }
+
+body {
+  background-color: var(--canvas);
+  color: var(--ink);
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Soft understated porcelain wash */
+.apple-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(50% 42% at 12% 0%, rgba(230, 0, 18, 0.055), transparent 70%),
+    radial-gradient(50% 45% at 88% 0%, rgba(0, 122, 255, 0.075), transparent 70%),
+    #f5f5f7;
+}
+
+::-webkit-scrollbar { width: 7px; height: 7px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: rgba(29, 29, 31, 0.14); border-radius: 999px; }
+::-webkit-scrollbar-thumb:hover { background: rgba(29, 29, 31, 0.28); }
+
+/* Frosted top toolbar */
+.apple-nav {
+  background: rgba(255, 255, 255, 0.76);
+  backdrop-filter: saturate(180%) blur(24px);
+  -webkit-backdrop-filter: saturate(180%) blur(24px);
+  border-bottom: 1px solid rgba(15, 23, 42, 0.06);
+}
+
+/* Unicom Apple Squircle Mark */
+.brand-mark {width:42px;height:42px;object-fit:contain;flex-shrink:0}
+
+/* Segmented Navigation */
+.seg-track {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.055);
+}
+.seg-tab {
+  padding: 6px 16px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 500;
+  color: #6e6e73;
+  transition: all 0.22s var(--spring);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.seg-tab:hover { color: #1d1d1f; }
+.seg-tab.active {
+  background: #ffffff;
+  color: #1d1d1f;
+  font-weight: 600;
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.09);
+}
+
+/* Sub segmented tabs */
+.sub-seg {
+  padding: 6px 14px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: #6e6e73;
+  transition: all 0.18s var(--spring);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.sub-seg:hover { color: #1d1d1f; }
+.sub-seg.active {
+  background: #1d1d1f;
+  color: #ffffff;
+  font-weight: 600;
+}
+
+/* Pure Apple Surface Card */
+.apple-card {
+  background: rgba(255, 255, 255, 0.88);
+  backdrop-filter: saturate(180%) blur(20px);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  border-radius: 24px;
+  border: 1px solid rgba(255, 255, 255, 0.95);
+  box-shadow:
+    0 10px 30px -14px rgba(15, 23, 42, 0.09),
+    0 0 0 1px rgba(15, 23, 42, 0.05);
+}
+
+.apple-card-hover {
+  transition: transform 0.26s var(--spring), box-shadow 0.26s var(--spring);
+}
+.apple-card-hover:hover {
+  transform: translateY(-3px);
+  box-shadow:
+    0 22px 42px -18px rgba(15, 23, 42, 0.14),
+    0 0 0 1px rgba(15, 23, 42, 0.075);
+}
+
+/* Apple Intelligence Halo (Reserved ONLY for Tongtong Spotlight & AI Strategy Card) */
+@keyframes haloFlow {
+  0% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+  100% { background-position: 0% 50%; }
+}
+.intel-halo {
+  padding: 1.5px;
+  border-radius: 24px;
+  background: linear-gradient(120deg, #ff3b30, #ff9500, #af52de, #007aff, #34c759);
+  background-size: 260% 260%;
+  animation: haloFlow 7s ease infinite;
+  box-shadow: 0 18px 46px -14px rgba(0, 122, 255, 0.24);
+}
+.intel-halo-inner {
+  border-radius: 22.5px;
+  background: rgba(255, 255, 255, 0.96);
+}
+.intel-pill-btn {
+  background: linear-gradient(120deg, #ff2d55 0%, #af52de 52%, #007aff 100%);
+  color: #ffffff;
+  box-shadow: 0 4px 14px -2px rgba(175, 82, 222, 0.38);
+  transition: transform 0.2s var(--spring), filter 0.18s ease;
+}
+.intel-pill-btn:hover { transform: translateY(-1px); filter: brightness(1.06); }
+
+/* Buttons */
+.btn-dark {
+  background: #1d1d1f;
+  color: #ffffff;
+  transition: transform 0.2s var(--spring), background 0.15s ease;
+}
+.btn-dark:hover { background: #000000; transform: translateY(-1px); }
+
+.btn-blue {
+  background: #007aff;
+  color: #ffffff;
+  transition: transform 0.2s var(--spring), filter 0.15s ease;
+}
+.btn-blue:hover { filter: brightness(1.06); transform: translateY(-1px); }
+
+.btn-ghost {
+  background: rgba(255, 255, 255, 0.9);
+  border: 1px solid rgba(15, 23, 42, 0.10);
+  color: #1d1d1f;
+  transition: all 0.18s var(--spring);
+}
+.btn-ghost:hover { background: #ffffff; border-color: rgba(15, 23, 42, 0.18); }
+
+/* Inputs */
+.apple-input {
+  background: #f5f5f7;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  border-radius: 12px;
+  padding: 7px 12px;
+  font-size: 12.5px;
+  color: #1d1d1f;
+  outline: none;
+  transition: all 0.15s ease;
+}
+.apple-input:focus {
+  background: #ffffff;
+  border-color: #007aff;
+  box-shadow: 0 0 0 3.5px rgba(0, 122, 255, 0.14);
+}
+
+/* Precision Slider */
+.apple-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.10);
+  outline: none;
+}
+.apple-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #ffffff;
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  box-shadow: 0 3px 8px rgba(15, 23, 42, 0.22);
+  cursor: pointer;
+}
+
+/* Pool progress bar */
+.pool-bar-track {
+  position: relative;
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.08);
+}
+.pool-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.35s var(--spring);
+}
+.pool-bar-fill.danger { background: linear-gradient(90deg, #ff9500, #ff3b30); }
+.pool-bar-fill.warn { background: #ff9500; }
+.pool-bar-fill.safe { background: #007aff; }
+.pool-threshold-pin {
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  width: 2px;
+  border-radius: 999px;
+  background: #e60012;
+  box-shadow: 0 0 0 2px #fff;
+}
+
+/* iPhone 16 Pro Titanium Bezel for Live H5 Showcase */
+.iphone-bezel {
+  width: 392px;
+  height: 780px;
+  border-radius: 54px;
+  padding: 12px;
+  background: linear-gradient(145deg, #3a3a3e 0%, #1d1d1f 55%, #2c2c30 100%);
+  box-shadow:
+    0 34px 70px -20px rgba(15, 23, 42, 0.36),
+    inset 0 0 0 2px rgba(255, 255, 255, 0.18);
+  position: relative;
+}
+.iphone-screen {
+  width: 100%;
+  height: 100%;
+  border-radius: 44px;
+  overflow: hidden;
+  background: #f5f5f7;
+  position: relative;
+}
+.iphone-island {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 108px;
+  height: 26px;
+  border-radius: 999px;
+  background: #000000;
+  z-index: 20;
+  pointer-events: none;
+}
+
+/* Table row */
+.data-row {
+  transition: background-color 0.14s ease;
+  cursor: pointer;
+}
+.data-row:hover { background-color: rgba(0, 122, 255, 0.04); }
+
+/* Segmented AI Tabs */
+.ai-tabs-segmented {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 11px;
+  background: rgba(15, 23, 42, 0.055);
+}
+.ai-tab-btn {
+  padding: 5px 11px;
+  border-radius: 8px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: #6e6e73;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+.ai-tab-btn.active {
+  background: #ffffff;
+  color: #1d1d1f;
+  font-weight: 600;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
+}
+
+.toast-item {
+  pointer-events: auto;
+  animation: toastIn 0.25s var(--spring);
+}
+@keyframes toastIn {
+  from { opacity: 0; transform: translateY(12px) scale(0.96); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+/* ==================== Global Draggable Tongtong Mascot Orb ==================== */
+@keyframes tongtongFloat {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-4px); }
+}
+
+.tongtong-fab {
+  position: fixed;
+  z-index: 68;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+  transition: transform 0.2s var(--spring), filter 0.2s ease;
+}
+.tongtong-fab:hover {
+  filter: drop-shadow(0 16px 28px rgba(230, 0, 18, 0.22));
+}
+.tongtong-fab.is-dragging {
+  cursor: grabbing;
+  transform: scale(1.07);
+  transition: none;
+}
+
+.tongtong-orb-ring {
+  width: 68px;
+  height: 68px;
+  padding: 2.5px;
+  border-radius: 50%;
+  background: linear-gradient(150deg, #fff 0%, #ffc2c9 47%, #e80929 100%);
+  box-shadow:
+    0 14px 30px -8px rgba(29, 29, 31, 0.28),
+    0 4px 12px rgba(230, 0, 18, 0.20);
+  position: relative;
+  animation: tongtongFloat 3.6s ease-in-out infinite;
+}
+.tongtong-fab.is-dragging .tongtong-orb-ring {
+  animation: none;
+}
+
+.tongtong-orb-inner {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  background: #ffffff;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: inset 0 1px 2px rgba(255, 255, 255, 0.9);
+}
+
+.tongtong-online-dot {
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: #34c759;
+  border: 2.5px solid #ffffff;
+  box-shadow: 0 2px 6px rgba(52, 199, 89, 0.45);
+}
+
+.tongtong-label-pill {
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(12px);
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.10);
+  font-size: 11px;
+  font-weight: 700;
+  color: #1d1d1f;
+  white-space: nowrap;
+  letter-spacing: 0.02em;
+}
+
+.tabular-nums { font-variant-numeric: tabular-nums; }
+
+#detailDrawer[aria-busy="true"] > * { visibility: hidden; }
+#detailDrawer[aria-busy="true"]::after { content: '正在读取预警详情…'; position: absolute; inset: 45% 0 auto; text-align: center; color: #6e6e73; }
+#aiQueryResult { max-height: 52vh; overflow: auto; overscroll-behavior: contain; }
+.quality-note { margin-top: 6px; color: #515154; line-height: 1.7; overflow-wrap: anywhere; }
+#wsTableBody td[colspan] { height: 118px; background: #fafafc; }
+
+#detailDrawer button:disabled { opacity: .55; cursor: not-allowed; }
+
+.qr-switch { display:flex; background:#eff1f5; padding:4px; border-radius:14px; gap:4px }
+.qr-switch button { flex:1; color:#535a69; font-size:14px; font-weight:600; padding:8px 0; border-radius:11px }
+.qr-switch button[aria-pressed=true] { background:white; color:#0564ca; box-shadow:0 1px 4px #20375c19 }
+.qr-switch button:focus-visible { outline:2px solid #007aff; outline-offset:1px }
