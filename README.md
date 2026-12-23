@@ -29,7 +29,7 @@ unicom-need5/
 │   ├── db.py                   # SQLite(WAL) 高性能批量入库与索引查询
 │   ├── schemas.py              # Pydantic 接口契约模型
 │   └── core/
-│       ├── simulator.py        # 1万~20万级仿真 SIM 卡压测数据生成器
+│       ├── simulator.py        # 1 万至 50 万卡仿真压测数据生成器，首页快捷压测默认 50 万卡
 │       ├── cleaner.py          # 固定模板/自适应字段映射导入 + 全文本防丢零 + PII 自动脱敏
 │       ├── risk_engine.py      # 三大刚性风控引擎（Pandas 向量化秒级聚合 + 消警）
 │       └── advisor.py          # DeepSeek API 策略生成与问数（含离线高质量兜底）

@@ -714,9 +714,11 @@ window.App = (() => {
     sendNotifications(ids, 'sms', 'both', '');
   }
 
-  async function runSimulate(cardCount = 100000) {
+  async function runSimulate(cardCount = 500000) {
     const overlay = document.getElementById('scanOverlay');
     const bar = document.getElementById('scanProgressBar');
+    setText('scanCounter', '正在生成模拟卡并核算风险');
+    setText('scanElapsed', '0.00 s');
     setText('scanTargetBadge', `${fmtInt(cardCount)} 卡`);
     const ids = ['scanStep1', 'scanStep2', 'scanStep3', 'scanStep4'];
     ids.forEach((id, idx) => { const e = document.getElementById(id); if (e) e.querySelector('.scan-status').textContent = idx === 0 ? '执行中' : '等待'; });
@@ -728,7 +730,6 @@ window.App = (() => {
     const tm = setInterval(() => {
       p = Math.min(92, p + 10);
       if (bar) bar.style.width = `${p}%`;
-      setText('scanCounter', `已扫描 ${fmtInt(Math.round(cardCount * p / 100))} 张`);
       setText('scanElapsed', `${((performance.now() - t0) / 1000).toFixed(2)} s`);
       const step = Math.min(3, Math.floor(p / 24));
       ids.forEach((id, idx) => { const e = document.getElementById(id); if (e && idx < step) e.querySelector('.scan-status').textContent = '✓'; });
@@ -747,7 +748,7 @@ window.App = (() => {
       await sleep(380);
       overlay?.classList.add('hidden');
       setText('lastBenchmarkBox', `✓ 最近压测：${fmtInt(res.card_count)} 张卡 ｜ 三线聚合 ${res.calc_ms} ms ｜ 总计 ${res.total_ms} ms ｜ 命中 ${res.alerts_created} 预警`);
-      toast(`完成 ${fmtInt(res.card_count)} 张卡扫描，核心聚合 ${res.calc_ms} ms`, 'success');
+      toast(`完成 ${fmtInt(res.card_count)} 张卡扫描，总计 ${res.total_ms} ms，核心聚合 ${res.calc_ms} ms`, 'success');
       await Promise.all([refreshCurrent(), loadIngestJobs(), loadAuditLogs()]);
     } catch (e) {
       clearInterval(tm);
@@ -1170,7 +1171,7 @@ window.App = (() => {
 
     document.getElementById('managerSelect')?.addEventListener('change', (e) => { ++workspaceSeq; ++topSeq; ++querySeq; state.ws.items = []; state.selectedManager = e.target.value;
       document.getElementById('aiQueryResult').replaceChildren(); state.ws.page = 1; refreshCurrent(); });
-    document.getElementById('quickSimulateBtn')?.addEventListener('click', () => runSimulate(100000));
+    document.getElementById('quickSimulateBtn')?.addEventListener('click', () => runSimulate());
     document.getElementById('roiRecoverySlider')?.addEventListener('input', updateRoi);
 
     // Spotlight
